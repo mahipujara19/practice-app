@@ -1,0 +1,48 @@
+[
+  {
+    "row": 2,
+    "title": "Classic Cotton Tee",
+    "status": "failed",
+    "step": "productCreate",
+    "userErrors": [
+      {
+        "field": [
+          "input",
+          "handle"
+        ],
+        "message": "Handle 'classic-cotton-tee' already in use. Please provide a new handle."
+      }
+    ]
+  },
+  {
+    "row": 3,
+    "title": "Wool Beanie, Charcoal",
+    "status": "created",
+    "productId": "gid://shopify/Product/9773260144812",
+    "handle": "wool-beanie-charcoal"
+  },
+  {
+    "row": 4,
+    "title": "Canvas Tote",
+    "status": "created",
+    "productId": "gid://shopify/Product/9773260341420",
+    "handle": "canvas-tote"
+  },
+  {
+    "row": 5,
+    "title": "",
+    "status": "invalid",
+    "errors": [
+      "title is required"
+    ]
+  },
+  {
+    "row": 6,
+    "title": "Bad Price Hoodie",
+    "status": "invalid",
+    "errors": [
+      "status \"PUBLISHED\" must be one of ACTIVE, DRAFT, ARCHIVED",
+      "price \"$40\" must be a plain amount like 19.99"
+    ]
+  }
+]

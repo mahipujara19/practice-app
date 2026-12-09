@@ -1,0 +1,6 @@
+title,handle,status,productType,vendor,descriptionHtml,tags,price,compareAtPrice,sku
+Classic Cotton Tee,classic-cotton-tee,ACTIVE,Shirts,Acme Apparel,"<p>Soft, breathable 100% cotton.</p>","summer, basics",19.99,24.99,TEE-CLASSIC-001
+"Wool Beanie, Charcoal",wool-beanie-charcoal,DRAFT,Hats,Acme Apparel,<p>Warm merino wool.</p>,winter;accessories,15.00,,BEANIE-CHAR-001
+Canvas Tote,,DRAFT,Bags,,,,12.5,,
+,missing-title,ACTIVE,Shirts,,,,9.99,,
+Bad Price Hoodie,bad-price-hoodie,PUBLISHED,Hoodies,,,,$40,,
