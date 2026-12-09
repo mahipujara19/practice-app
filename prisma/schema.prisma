@@ -32,3 +32,15 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// One row per webhook delivery, keyed by X-Shopify-Webhook-Id.
+// Used to skip duplicate deliveries (Shopify retries and may redeliver).
+model WebhookDelivery {
+  webhookId   String    @id
+  shop        String
+  topic       String
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([receivedAt])
+}
