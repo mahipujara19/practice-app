@@ -1,3 +1,21 @@
 .cache
 build
 node_modules
+
+# Secrets and local data: never bake these into the image.
+# Set environment variables in Render / Fly instead.
+.env
+.env.*
+prisma/*.sqlite
+prisma/*.sqlite-journal
+
+# Not needed at runtime
+.git
+.shopify
+.react-router
+.cursor
+.gemini
+docs
+postman
+scripts/*.csv
+*.log

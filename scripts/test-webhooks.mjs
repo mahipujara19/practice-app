@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-env node */
 /**
- * End-to-end test for the products/create and products/update webhook routes.
+ * End-to-end test for the products/create, products/update and products/delete webhook routes.
  *
  * Sends signed requests to your running app (via its tunnel URL) and checks:
  *   (a) a tampered HMAC signature is rejected with 401
@@ -13,7 +13,7 @@
  * Usage:
  *   node scripts/test-webhooks.mjs --url https://your-tunnel.trycloudflare.com
  *     [--secret <api secret>] [--shop test-shop.myshopify.com]
- *     [--topic products/create|products/update|all]
+ *     [--topic products/create|products/update|products/delete|all]
  *
  * The secret defaults to SHOPIFY_API_SECRET from .env or the shell. It must be
  * the same secret your running app uses, or every request gets a 401.
@@ -24,7 +24,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-const TOPICS = ["products/create", "products/update"];
+const TOPICS = ["products/create", "products/update", "products/delete"];
 const API_VERSION = "2027-01"; // matches [webhooks] api_version in shopify.app.toml
 
 /* -------------------------------------------------------------------------- */
@@ -43,7 +43,7 @@ function loadConfig() {
   });
 
   const usage =
-    "Usage: node scripts/test-webhooks.mjs --url https://... [--secret ...] [--shop x.myshopify.com] [--topic products/create|products/update|all]";
+    "Usage: node scripts/test-webhooks.mjs --url https://... [--secret ...] [--shop x.myshopify.com] [--topic products/create|products/update|products/delete|all]";
   if (values.help) {
     console.log(usage);
     process.exit(0);
@@ -88,17 +88,22 @@ const sign = (body, secret) =>
 function samplePayload(topic) {
   const id = Date.now();
   const now = new Date().toISOString();
+  // products/delete carries only the ID.
+  if (topic === "products/delete") return { id };
   return {
     id,
     admin_graphql_api_id: `gid://shopify/Product/${id}`,
     title: `Webhook test product (${topic})`,
     handle: `webhook-test-${id}`,
+    body_html: "<p>Created by scripts/test-webhooks.mjs</p>",
     status: "active",
     product_type: "Test",
     vendor: "test-webhooks.mjs",
     tags: "webhook-test",
     created_at: now,
     updated_at: now,
+    published_at: now, // REST: set when published to the Online Store
+    image: { src: "https://cdn.shopify.com/s/files/webhook-test.png" },
     variants: [
       {
         id: id + 1,
@@ -106,7 +111,9 @@ function samplePayload(topic) {
         product_id: id,
         title: "Default Title",
         price: "19.99",
+        compare_at_price: "24.99",
         sku: "WEBHOOK-TEST",
+        inventory_quantity: 12,
       },
     ],
   };

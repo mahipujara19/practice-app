@@ -21,6 +21,15 @@ export async function connectMongo() {
   if (cache.conn) return cache.conn;
 
   if (!cache.promise) {
+    // `shopify app dev` doesn't always pass .env values to the server, so
+    // load it in development if MONGODB_URI is missing.
+    if (!process.env.MONGODB_URI && process.env.NODE_ENV !== "production") {
+      try {
+        process.loadEnvFile(".env");
+      } catch {
+        // no .env file: fall through to the error below
+      }
+    }
     const uri = process.env.MONGODB_URI;
     if (!uri) throw new Error("MONGODB_URI is not set.");
 
@@ -52,12 +61,24 @@ const productSchema = new mongoose.Schema(
     // Admin GraphQL ID, e.g. gid://shopify/Product/123. Same format from
     // webhooks (admin_graphql_api_id) and from reconciliation (id).
     shopifyId: { type: String, required: true, unique: true },
+    shop: { type: String, index: true }, // myshopify domain the product belongs to
     title: String,
     handle: String,
+    description: String, // descriptionHtml / body_html
+    productType: String,
+    vendor: String,
     status: String, // ACTIVE | DRAFT | ARCHIVED (normalized to upper case)
-    price: String, // first variant's price
+    // Variant fields come from the product's first variant.
+    price: String,
+    compareAtPrice: String,
+    sku: String,
+    inventoryQty: Number,
+    imageUrl: String, // featured image
+    publishedToOnlineStore: Boolean,
     shopifyUpdatedAt: Date,
     lastSyncedAt: Date,
+    // Set when the product is deleted in Shopify (tombstone; see markProductDeleted).
+    deletedAt: { type: Date, default: null },
   },
   { collection: "product" },
 );
@@ -107,29 +128,136 @@ export function productUpsertOp(product, syncedAt = new Date()) {
   };
 }
 
-/** Map a products/create or products/update webhook payload to a Product. */
-function productFromWebhookPayload(payload) {
-  return {
+/** Drop undefined keys so $set never writes fields the source didn't send. */
+const defined = (obj) =>
+  Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
+
+const toNumberOrNull = (value) =>
+  value === null || value === undefined || value === "" ? null : Number(value);
+
+/**
+ * Map a products/create or products/update webhook payload (REST product
+ * shape) to a Product. REST `published_at` is the Online Store publish date,
+ * so null means "not published to the Online Store".
+ */
+export function productFromWebhookPayload(payload, shop) {
+  const variant = payload.variants?.[0];
+  const imageUrl =
+    payload.image?.src ??
+    payload.images?.[0]?.src ??
+    payload.media?.[0]?.preview_image?.src ??
+    null;
+
+  return defined({
     shopifyId:
       payload.admin_graphql_api_id ?? `gid://shopify/Product/${payload.id}`,
+    shop,
     title: payload.title,
     handle: payload.handle,
+    description: payload.body_html ?? null,
+    productType: payload.product_type ?? null,
+    vendor: payload.vendor ?? null,
     status: payload.status?.toUpperCase(),
-    price: payload.variants?.[0]?.price ?? null,
+    price: variant?.price ?? null,
+    compareAtPrice: variant?.compare_at_price ?? null,
+    sku: variant?.sku ?? null,
+    inventoryQty: toNumberOrNull(variant?.inventory_quantity),
+    imageUrl,
+    publishedToOnlineStore:
+      "published_at" in payload ? payload.published_at != null : undefined,
     shopifyUpdatedAt: payload.updated_at ? new Date(payload.updated_at) : null,
-  };
+  });
 }
 
-/** Map an Admin GraphQL Product node to a Product. */
-export function productFromGraphql(node) {
-  return {
-    shopifyId: node.id,
-    title: node.title,
-    handle: node.handle,
-    status: node.status,
-    price: node.variants?.nodes?.[0]?.price ?? null,
-    shopifyUpdatedAt: node.updatedAt ? new Date(node.updatedAt) : null,
-  };
+/**
+ * Map a product from app/shopify-catalog.server.js flattenProduct() (Admin
+ * GraphQL) to a Product. publishedToOnlineStore is null when the shop has no
+ * Online Store channel; it's left out so a stored value isn't wiped.
+ */
+export function productFromCatalog(product, shop) {
+  return defined({
+    shopifyId: product.id,
+    shop,
+    title: product.title,
+    handle: product.handle,
+    description: product.descriptionHtml ?? null,
+    productType: product.productType ?? null,
+    vendor: product.vendor ?? null,
+    status: product.status,
+    price: product.price ?? null,
+    compareAtPrice: product.compareAtPrice ?? null,
+    sku: product.sku ?? null,
+    inventoryQty: toNumberOrNull(product.inventoryQuantity),
+    imageUrl: product.imageUrl ?? null,
+    publishedToOnlineStore: product.publishedToOnlineStore ?? undefined,
+    shopifyUpdatedAt: product.updatedAt ? new Date(product.updatedAt) : null,
+  });
+}
+
+// Later than any real updated_at, so the stale guard rejects every update
+// that arrives after a delete. Shopify never reuses product IDs.
+const TOMBSTONE_DATE = new Date(8.64e15);
+
+/** Tombstone one product. Idempotent. */
+function markProductDeleted(shopifyId, shop, now = new Date()) {
+  return Product.updateOne(
+    { shopifyId },
+    {
+      $set: { shop, deletedAt: now, lastSyncedAt: now, shopifyUpdatedAt: TOMBSTONE_DATE },
+      $setOnInsert: { shopifyId },
+    },
+    { upsert: true },
+  );
+}
+
+/**
+ * Claim a webhook ID. Returns false if this delivery was already processed.
+ * The unique index makes this atomic across concurrent deliveries.
+ */
+async function claimWebhook({ webhookId, topic, shop }) {
+  try {
+    await ProcessedWebhook.create({ webhookId, topic, shop });
+    return true;
+  } catch (error) {
+    if (isDuplicateKeyError(error)) return false;
+    throw error;
+  }
+}
+
+/** Release a claim so Shopify's retry is processed after a failure. */
+const releaseWebhook = (webhookId) =>
+  ProcessedWebhook.deleteOne({ webhookId }).catch(() => {});
+
+/**
+ * products/delete: tombstone the product. Returns { status: "duplicate" } or
+ * { status: "processed", shopifyId }.
+ */
+export async function deleteProductFromWebhook({ webhookId, topic, shop, payload }) {
+  await connectMongo();
+  if (!(await claimWebhook({ webhookId, topic, shop }))) return { status: "duplicate" };
+
+  try {
+    const shopifyId = payload.admin_graphql_api_id ?? `gid://shopify/Product/${payload.id}`;
+    await markProductDeleted(shopifyId, shop);
+    return { status: "processed", shopifyId };
+  } catch (error) {
+    await releaseWebhook(webhookId);
+    throw error;
+  }
+}
+
+/**
+ * Reconcile: tombstone products that MongoDB has but Shopify no longer does.
+ * `seenIds` are the shopifyIds returned by the full Shopify pass for `shop`.
+ */
+export async function markMissingProductsDeleted(shop, seenIds) {
+  const now = new Date();
+  const result = await Product.updateMany(
+    // Scoped to this shop: other shops' products are never touched.
+    { shop, shopifyId: { $nin: [...seenIds] }, deletedAt: null },
+    { $set: { deletedAt: now, lastSyncedAt: now, shopifyUpdatedAt: TOMBSTONE_DATE } },
+  );
+  return result.modifiedCount;
 }
 
 /**
@@ -145,16 +273,10 @@ export function productFromGraphql(node) {
  */
 export async function syncProductFromWebhook({ webhookId, topic, shop, payload }) {
   await connectMongo();
+  if (!(await claimWebhook({ webhookId, topic, shop }))) return { status: "duplicate" };
 
   try {
-    await ProcessedWebhook.create({ webhookId, topic, shop });
-  } catch (error) {
-    if (isDuplicateKeyError(error)) return { status: "duplicate" };
-    throw error;
-  }
-
-  try {
-    const product = productFromWebhookPayload(payload);
+    const product = productFromWebhookPayload(payload, shop);
     let stale = false;
     try {
       await Product.bulkWrite([productUpsertOp(product)]);
@@ -164,7 +286,7 @@ export async function syncProductFromWebhook({ webhookId, topic, shop, payload }
     }
     return { status: "processed", stale, shopifyId: product.shopifyId };
   } catch (error) {
-    await ProcessedWebhook.deleteOne({ webhookId }).catch(() => {});
+    await releaseWebhook(webhookId);
     throw error;
   }
 }
