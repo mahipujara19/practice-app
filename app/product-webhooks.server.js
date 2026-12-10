@@ -17,10 +17,11 @@ export async function handleProductWebhook(request, sync) {
 
   try {
     const result = await sync({ webhookId, topic, shop, payload });
-    console.log(
-      `[webhook] ${topic} ${webhookId} for ${shop}: ${result.status}` +
-        (result.stale ? " (older than stored version, not applied)" : ""),
-    );
+    // Duplicates and out-of-order (stale) deliveries are expected and
+    // harmless, so only real changes are logged.
+    if (result.status === "processed" && !result.stale) {
+      console.log(`[webhook] ${topic} for ${shop}: ${result.shopifyId ?? webhookId} synced`);
+    }
     return new Response(null, {
       status: 200,
       headers: { "X-Webhook-Status": result.status },

@@ -6,6 +6,12 @@ An embedded Shopify app for managing products end to end and keeping a MongoDB c
 - **Auto-publish:** products created as Active, or switched to Active, are published to the Online Store straight away.
 - **MongoDB sync:** `products/create`, `products/update` and `products/delete` webhooks, HMAC-verified, idempotent on `X-Shopify-Webhook-Id`, and safe against out-of-order delivery.
 - **Reconcile:** one button re-reads every product from Shopify and repairs MongoDB.
+- **Bulk actions:** select products, then set Active/Draft (with Undo), change prices by a percentage (optionally as a sale with compare-at), or set stock for every variant.
+- **Restock:** every sold-out and low variant, with per-product alert levels, a "Restock" dialog to receive stock, CSV export for suppliers and a Slack digest. Optional sales forecasts (days of stock left, suggested reorder) after the merchant grants read-only order access in the app.
+- **Product health:** a score plus a checklist of what's missing (image, description, SKU, price, Online Store, SEO) with one-click Publish and "Fix in editor".
+- **Change history:** every price, stock, status and content change for 180 days, filterable by product and source.
+- **Settings:** default alert level, forecast windows, Slack webhook and daily digest.
+- **Safer editing:** unsaved editor changes are kept if the editor is closed, quick actions have Undo, and errors clear as you fix them.
 
 Built on the [Shopify React Router app template](https://github.com/Shopify/shopify-app-template-react-router). Admin GraphQL API `2026-10`.
 
@@ -20,7 +26,7 @@ Project docs: [Before I Build](docs/BEFORE-I-BUILD.md) (brief, architecture, sco
 
 ## Access scopes
 
-`write_products,write_publications,write_inventory,read_locations`. See the [scopes table](docs/BEFORE-I-BUILD.md#3-minimum-access-scopes) for what each one is used for.
+`write_products,write_publications,write_inventory,read_locations`, plus the **optional** `read_orders`, which the merchant can grant from the Restock page to turn on sales forecasts (`optional_scopes` in `shopify.app.toml`). The app works fully without it. See the [scopes table](docs/BEFORE-I-BUILD.md#3-minimum-access-scopes) for what each one is used for.
 
 ## Setup
 
@@ -109,14 +115,18 @@ Add screenshots to `docs/screenshots/` with these names. Each caption says what 
 | # | File | Shows |
 | --- | --- | --- |
 | 1 | `01-catalog.png` | Product table: thumbnails, USD price with struck-through compare-at, inventory, Online Store badge, dd/mm/yyyy dates, search and status filter |
-| 2 | `02-create-form.png` | Add product page (`/app/products/new`) filled in, status Active |
+| 2 | `02-create-form.png` | Product Editor modal (Add product) filled in, status Active, Generate image tab |
 | 3 | `03-created-toast.png` | Toast "Product created and published to Online Store" and the new row |
 | 4 | `04-storefront.png` | The same product live on the storefront |
-| 5 | `05-edit-form.png` | Product page for a Draft product, switching to Active |
+| 5 | `05-edit-form.png` | Editor open for a Draft product; or the 1-click Draft → Active pill in the table |
 | 6 | `06-delete-modal.png` | Delete confirmation dialog |
 | 7 | `07-mongodb-document.png` | The product document in MongoDB with all 15 fields |
 | 8 | `08-reconcile.png` | Reconcile result banner with fetched / new / updated counts |
 | 9 | `09-webhook-tests.png` | `test-webhooks.mjs` or the Postman runner: 401, processed, duplicate |
+| 10 | `10-bulk-actions.png` | Two products selected, bulk bar, Change prices dialog |
+| 11 | `11-restock.png` | Restock page with sold-out variants and the Restock dialog |
+| 12 | `12-health.png` | Product health score and issue chips |
+| 13 | `13-history.png` | Change history with "This app" and "Reported by Shopify" rows |
 
 <!-- After adding the files, embed them, e.g.:
 ![Catalog](docs/screenshots/01-catalog.png)
@@ -126,8 +136,15 @@ Add screenshots to `docs/screenshots/` with these names. Each caption says what 
 
 ```
 app/
-  routes/app._index.jsx            Catalog UI + create/edit/delete actions
+  routes/app._index.jsx            Catalog UI, editor, bulk actions, quick actions
+  routes/app.restock.jsx           Restock list, receive stock, alert levels, forecasts
+  routes/app.health.jsx            Product health checklist
+  routes/app.history.jsx           Change history
+  routes/app.settings.jsx          Alert level, forecasts, Slack
+  routes/api.restock-csv.jsx       GET: restock list as CSV
+  routes/api.cron.restock-digest.jsx  POST (Bearer CRON_SECRET): daily Slack digest
   routes/api.reconcile.jsx         POST: full Shopify → MongoDB resync
+  insights.server.js               Sales speed, restock report, Slack, health scan
   routes/webhooks.products.*.jsx   products/create + products/update
   shopify-catalog.server.js        Admin GraphQL operations and create/edit sequence
   db.mongo.server.js               Mongoose connection, models, webhook sync
