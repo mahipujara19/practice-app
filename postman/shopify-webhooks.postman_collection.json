@@ -1,0 +1,409 @@
+{
+  "info": {
+    "name": "Shopify product webhooks (practice-app)",
+    "description": "Simulates Shopify products/create and products/update deliveries against the app.\n\nSetup: create an environment with baseUrl (your tunnel or Render URL, no trailing slash), apiSecret (the app's SHOPIFY_API_SECRET) and optionally shop. Keep apiSecret in the environment, not in this file. Run the folder in order with the Collection Runner: request 3 reuses request 2's webhook ID.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Signs every request like Shopify does: base64(HMAC-SHA256(raw body, app secret)).",
+          "// The request name decides the scenario:",
+          "//   \"Tampered\" -> fresh webhook ID, signed with the WRONG secret (expect 401)",
+          "//   \"Valid\"    -> fresh webhook ID + product, correctly signed (expect processed)",
+          "//   \"Duplicate\"-> reuses the last webhook ID and product (expect duplicate)",
+          "const name = pm.info.requestName;",
+          "const secret = pm.variables.get(\"apiSecret\");",
+          "if (!secret) throw new Error(\"Set apiSecret in your Postman environment (SHOPIFY_API_SECRET).\");",
+          "",
+          "if (!name.includes(\"Duplicate\")) {",
+          "  pm.collectionVariables.set(\"webhookId\", pm.variables.replaceIn(\"{{$guid}}\"));",
+          "  pm.collectionVariables.set(\"productId\", String(Date.now()));",
+          "  pm.collectionVariables.set(\"updatedAt\", new Date().toISOString());",
+          "}",
+          "",
+          "const body = pm.variables.replaceIn(pm.request.body.raw);",
+          "const key = name.includes(\"Tampered\") ? secret + \"-tampered\" : secret;",
+          "const hmac = CryptoJS.HmacSHA256(body, key).toString(CryptoJS.enc.Base64);",
+          "pm.request.headers.upsert({ key: \"X-Shopify-Hmac-Sha256\", value: hmac });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://your-tunnel.trycloudflare.com"
+    },
+    {
+      "key": "shop",
+      "value": "test-shop.myshopify.com"
+    },
+    {
+      "key": "webhookId",
+      "value": ""
+    },
+    {
+      "key": "productId",
+      "value": ""
+    },
+    {
+      "key": "updatedAt",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Tampered HMAC (expect 401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"returns 401\", () => {",
+              "  pm.response.to.have.status(401);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Shopify-Topic",
+            "value": "products/create"
+          },
+          {
+            "key": "X-Shopify-Shop-Domain",
+            "value": "{{shop}}"
+          },
+          {
+            "key": "X-Shopify-API-Version",
+            "value": "2027-01"
+          },
+          {
+            "key": "X-Shopify-Webhook-Id",
+            "value": "{{webhookId}}"
+          },
+          {
+            "key": "X-Shopify-Event-Id",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "X-Shopify-Triggered-At",
+            "value": "{{updatedAt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": {{productId}},\n  \"admin_graphql_api_id\": \"gid://shopify/Product/{{productId}}\",\n  \"title\": \"Postman webhook test\",\n  \"handle\": \"postman-webhook-test-{{productId}}\",\n  \"body_html\": \"<p>Sent from the Postman collection</p>\",\n  \"product_type\": \"Test\",\n  \"vendor\": \"Postman\",\n  \"status\": \"active\",\n  \"created_at\": \"{{updatedAt}}\",\n  \"updated_at\": \"{{updatedAt}}\",\n  \"published_at\": \"{{updatedAt}}\",\n  \"image\": {\n    \"src\": \"https://cdn.shopify.com/s/files/postman-test.png\"\n  },\n  \"variants\": [\n    {\n      \"price\": \"19.99\",\n      \"compare_at_price\": \"24.99\",\n      \"sku\": \"POSTMAN-1\",\n      \"inventory_quantity\": 5\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/webhooks/products/create",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "webhooks",
+            "products",
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Valid delivery (expect processed)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"returns 200 (processed)\", () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get(\"X-Webhook-Status\")).to.eql(\"processed\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Shopify-Topic",
+            "value": "products/create"
+          },
+          {
+            "key": "X-Shopify-Shop-Domain",
+            "value": "{{shop}}"
+          },
+          {
+            "key": "X-Shopify-API-Version",
+            "value": "2027-01"
+          },
+          {
+            "key": "X-Shopify-Webhook-Id",
+            "value": "{{webhookId}}"
+          },
+          {
+            "key": "X-Shopify-Event-Id",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "X-Shopify-Triggered-At",
+            "value": "{{updatedAt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": {{productId}},\n  \"admin_graphql_api_id\": \"gid://shopify/Product/{{productId}}\",\n  \"title\": \"Postman webhook test\",\n  \"handle\": \"postman-webhook-test-{{productId}}\",\n  \"body_html\": \"<p>Sent from the Postman collection</p>\",\n  \"product_type\": \"Test\",\n  \"vendor\": \"Postman\",\n  \"status\": \"active\",\n  \"created_at\": \"{{updatedAt}}\",\n  \"updated_at\": \"{{updatedAt}}\",\n  \"published_at\": \"{{updatedAt}}\",\n  \"image\": {\n    \"src\": \"https://cdn.shopify.com/s/files/postman-test.png\"\n  },\n  \"variants\": [\n    {\n      \"price\": \"19.99\",\n      \"compare_at_price\": \"24.99\",\n      \"sku\": \"POSTMAN-1\",\n      \"inventory_quantity\": 5\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/webhooks/products/create",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "webhooks",
+            "products",
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Duplicate delivery (expect duplicate)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"returns 200 (duplicate)\", () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get(\"X-Webhook-Status\")).to.eql(\"duplicate\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Shopify-Topic",
+            "value": "products/create"
+          },
+          {
+            "key": "X-Shopify-Shop-Domain",
+            "value": "{{shop}}"
+          },
+          {
+            "key": "X-Shopify-API-Version",
+            "value": "2027-01"
+          },
+          {
+            "key": "X-Shopify-Webhook-Id",
+            "value": "{{webhookId}}"
+          },
+          {
+            "key": "X-Shopify-Event-Id",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "X-Shopify-Triggered-At",
+            "value": "{{updatedAt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": {{productId}},\n  \"admin_graphql_api_id\": \"gid://shopify/Product/{{productId}}\",\n  \"title\": \"Postman webhook test\",\n  \"handle\": \"postman-webhook-test-{{productId}}\",\n  \"body_html\": \"<p>Sent from the Postman collection</p>\",\n  \"product_type\": \"Test\",\n  \"vendor\": \"Postman\",\n  \"status\": \"active\",\n  \"created_at\": \"{{updatedAt}}\",\n  \"updated_at\": \"{{updatedAt}}\",\n  \"published_at\": \"{{updatedAt}}\",\n  \"image\": {\n    \"src\": \"https://cdn.shopify.com/s/files/postman-test.png\"\n  },\n  \"variants\": [\n    {\n      \"price\": \"19.99\",\n      \"compare_at_price\": \"24.99\",\n      \"sku\": \"POSTMAN-1\",\n      \"inventory_quantity\": 5\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/webhooks/products/create",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "webhooks",
+            "products",
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Valid products/update (expect processed)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"returns 200 (processed)\", () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get(\"X-Webhook-Status\")).to.eql(\"processed\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Shopify-Topic",
+            "value": "products/update"
+          },
+          {
+            "key": "X-Shopify-Shop-Domain",
+            "value": "{{shop}}"
+          },
+          {
+            "key": "X-Shopify-API-Version",
+            "value": "2027-01"
+          },
+          {
+            "key": "X-Shopify-Webhook-Id",
+            "value": "{{webhookId}}"
+          },
+          {
+            "key": "X-Shopify-Event-Id",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "X-Shopify-Triggered-At",
+            "value": "{{updatedAt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": {{productId}},\n  \"admin_graphql_api_id\": \"gid://shopify/Product/{{productId}}\",\n  \"title\": \"Postman webhook test\",\n  \"handle\": \"postman-webhook-test-{{productId}}\",\n  \"body_html\": \"<p>Sent from the Postman collection</p>\",\n  \"product_type\": \"Test\",\n  \"vendor\": \"Postman\",\n  \"status\": \"active\",\n  \"created_at\": \"{{updatedAt}}\",\n  \"updated_at\": \"{{updatedAt}}\",\n  \"published_at\": \"{{updatedAt}}\",\n  \"image\": {\n    \"src\": \"https://cdn.shopify.com/s/files/postman-test.png\"\n  },\n  \"variants\": [\n    {\n      \"price\": \"19.99\",\n      \"compare_at_price\": \"24.99\",\n      \"sku\": \"POSTMAN-1\",\n      \"inventory_quantity\": 5\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/webhooks/products/update",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "webhooks",
+            "products",
+            "update"
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Duplicate products/update (expect duplicate)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"returns 200 (duplicate)\", () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get(\"X-Webhook-Status\")).to.eql(\"duplicate\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Shopify-Topic",
+            "value": "products/update"
+          },
+          {
+            "key": "X-Shopify-Shop-Domain",
+            "value": "{{shop}}"
+          },
+          {
+            "key": "X-Shopify-API-Version",
+            "value": "2027-01"
+          },
+          {
+            "key": "X-Shopify-Webhook-Id",
+            "value": "{{webhookId}}"
+          },
+          {
+            "key": "X-Shopify-Event-Id",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "X-Shopify-Triggered-At",
+            "value": "{{updatedAt}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": {{productId}},\n  \"admin_graphql_api_id\": \"gid://shopify/Product/{{productId}}\",\n  \"title\": \"Postman webhook test\",\n  \"handle\": \"postman-webhook-test-{{productId}}\",\n  \"body_html\": \"<p>Sent from the Postman collection</p>\",\n  \"product_type\": \"Test\",\n  \"vendor\": \"Postman\",\n  \"status\": \"active\",\n  \"created_at\": \"{{updatedAt}}\",\n  \"updated_at\": \"{{updatedAt}}\",\n  \"published_at\": \"{{updatedAt}}\",\n  \"image\": {\n    \"src\": \"https://cdn.shopify.com/s/files/postman-test.png\"\n  },\n  \"variants\": [\n    {\n      \"price\": \"19.99\",\n      \"compare_at_price\": \"24.99\",\n      \"sku\": \"POSTMAN-1\",\n      \"inventory_quantity\": 5\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/webhooks/products/update",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "webhooks",
+            "products",
+            "update"
+          ]
+        }
+      }
+    }
+  ]
+}
