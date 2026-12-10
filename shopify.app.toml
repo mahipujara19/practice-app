@@ -8,6 +8,8 @@ name = "practice-app"
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "write_products,write_publications,write_inventory,read_locations"
+# Requested from the Restock page only if the merchant wants sales-based forecasts.
+optional_scopes = [ "read_orders" ]
 
 [product.metafields.app.demo_info]
 type = "single_line_text_field"

@@ -1,7 +1,6 @@
 /* eslint-disable react/prop-types -- small private components */
 /**
- * UI pieces shared by the product list (/app) and the product page
- * (/app/products/:id). Client-safe: no server imports.
+ * UI pieces for the products page (/app). Client-safe: no server imports.
  */
 import { useEffect, useRef, useState } from "react";
 import { useAppBridge } from "@shopify/app-bridge-react";
@@ -23,9 +22,6 @@ export const STATUS_TONES = {
   ARCHIVED: "neutral",
 };
 
-/** gid://shopify/Product/123 → "123" (for /app/products/:id URLs). */
-export const numericId = (gid) => String(gid ?? "").split("/").pop();
-export const productPath = (gid) => `/app/products/${numericId(gid)}`;
 
 /* ---------------------------------- Hooks --------------------------------- */
 
@@ -39,7 +35,8 @@ export function useStableCallback(fn) {
 
 /**
  * Show an App Bridge toast once per successful fetcher response, then call
- * `onSuccess`. `message` can be a string or a function of the response.
+ * `onSuccess`. `message` can be a string or a function of the response
+ * returning a string or { message, action, onAction } (e.g. an Undo button).
  */
 export function useMutationToast(fetcher, message, onSuccess) {
   const shopify = useAppBridge();
@@ -51,8 +48,15 @@ export function useMutationToast(fetcher, message, onSuccess) {
     lastHandled.current = data;
 
     if (data.ok) {
-      const text = typeof message === "function" ? message(data) : message;
-      if (text) shopify.toast.show(text);
+      const result = typeof message === "function" ? message(data) : message;
+      if (typeof result === "string" && result) shopify.toast.show(result);
+      else if (result?.message) {
+        shopify.toast.show(result.message, {
+          duration: result.action ? 8000 : undefined,
+          action: result.action,
+          onAction: result.onAction,
+        });
+      }
       onSuccess?.(data);
     }
   }, [fetcher.state, fetcher.data, message, onSuccess, shopify]);
@@ -90,6 +94,42 @@ export function formatDate(iso, timezone) {
     year: "numeric",
     timeZone: timezone,
   }).format(new Date(iso));
+}
+
+/** dd/mm/yyyy hh:mm in the shop's timezone. */
+export function formatDateTime(iso, timezone) {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: timezone,
+  }).format(new Date(iso));
+}
+
+/** Subscribe to a Polaris web-component event (React 18 doesn't wire these). */
+export function useElementEvent(ref, eventName, handler) {
+  const stable = useStableCallback(handler);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    element.addEventListener(eventName, stable);
+    return () => element.removeEventListener(eventName, stable);
+  }, [ref, eventName, stable]);
+}
+
+/** Toast the first userError of a failed fetcher response. */
+export function useErrorToast(fetcher, fallback) {
+  const shopify = useAppBridge();
+  const lastHandled = useRef(null);
+  useEffect(() => {
+    const data = fetcher.data;
+    if (fetcher.state !== "idle" || !data || data.ok !== false || lastHandled.current === data) return;
+    lastHandled.current = data;
+    shopify.toast.show(data.userErrors?.[0]?.message ?? data.error ?? fallback, { isError: true });
+  }, [fetcher.state, fetcher.data, fallback, shopify]);
 }
 
 /* ------------------------------- Components ------------------------------- */
@@ -167,7 +207,7 @@ export function DeleteProductModal({ product, fetcher }) {
 
   const confirmDelete = () => {
     if (!product) return;
-    fetcher.submit({ intent: "delete", id: product.id }, { method: "post" });
+    fetcher.submit({ intent: "delete", id: product.id, title: product.title }, { method: "post" });
   };
 
   return (

@@ -66,7 +66,7 @@ Branch: `feat/uk-product-sync-capstone` · Admin GraphQL API `2026-10` · Webhoo
 
 **Create/edit sequence** (each step validated against the 2026-10 schema with the Shopify Dev MCP):
 
-1. `productCreate` / `productUpdate`: core fields, plus the image through the `media` argument (`productCreateMedia` is deprecated in 2026-10).
+1. `productCreate` / `productUpdate`: core fields. The image is added afterwards through `productUpdate`'s `media` argument (`productCreateMedia` is deprecated in 2026-10); uploaded and generated images go through `stagedUploadsCreate` first, and the app waits for Shopify to finish processing so the thumbnail shows immediately.
 2. `productVariantsBulkUpdate`: price, compare-at price, SKU, `inventoryItem.tracked = true`.
 3. `inventoryActivate` → `inventorySetQuantities` at the primary location. Since 2026-04, setting a quantity at an unstocked location creates an *inactive* level, so we activate first. `inventorySetQuantities` requires an `@idempotent(key:)` directive in 2026-10.
 4. Edit only: `productReorderMedia` makes a newly added image the featured one.
@@ -100,7 +100,7 @@ If step 1 fails, nothing was created and the user sees the errors. If a later st
 | Scope audit + TOML changes | 0.5 h |
 | Schema research and validation (Dev MCP) for inventory, media, publications | 1.5 h |
 | Catalog server module (create/edit sequence, warnings) | 3 h |
-| UI: product list + dedicated create/edit page, thumbnails, Online Store column and publish buttons, formatting | 4 h |
+| UI: KPI cards, health filters, product table with 1-click status and stock, unified editor modal with 3-way image picker | 6 h |
 | MongoDB schema expansion + webhook/reconcile mapping | 1.5 h |
 | Testing (mocked GraphQL sequence, webhook E2E, dev-store run-through) | 2.5 h |
 | Deployment (Dockerfile review, `.dockerignore`, `render.yaml`) | 1 h |

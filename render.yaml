@@ -34,3 +34,27 @@ services:
         sync: false
       - key: MONGODB_URI
         sync: false
+      # Shared secret for the daily digest job below (any long random string).
+      - key: CRON_SECRET
+        sync: false
+
+  # Daily Slack restock digest for shops that turned it on in Settings.
+  # 07:00 UTC = 7–8am UK time. Uses the same image; only calls the web service.
+  - type: cron
+    name: practice-app-restock-digest
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: frankfurt
+    schedule: "0 7 * * *"
+    dockerCommand: >-
+      node -e "fetch(process.env.APP_URL + '/api/cron/restock-digest', { method: 'POST',
+      headers: { authorization: 'Bearer ' + process.env.CRON_SECRET } })
+      .then(async (r) => { console.log(r.status, await r.text()); if (!r.ok) process.exit(1); })
+      .catch((e) => { console.error(e); process.exit(1); })"
+    envVars:
+      # The web service URL, e.g. https://practice-app.onrender.com
+      - key: APP_URL
+        sync: false
+      # Must equal the web service's CRON_SECRET.
+      - key: CRON_SECRET
+        sync: false

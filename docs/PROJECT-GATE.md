@@ -15,20 +15,25 @@ Use this as the script for the gate review: a 5-minute demo, the talking points,
 4. **Draft → Active.** Create a Draft product (not published). Edit it, switch to Active, save. Toast says it was published; the column flips to **Published**.
 5. **Edit inventory and image.** Change quantity to 3 and paste a new image URL. The new image becomes the thumbnail; MongoDB updates.
 6. **Delete with confirmation.** Delete a product, show the confirmation dialog, confirm, toast.
-7. **Reconcile.** Edit a document in MongoDB by hand (e.g. set `title` to "WRONG"), then click **Sync MongoDB now**. The banner shows fetched/new/updated counts and the title is fixed.
+7. **Reconcile.** Edit a document in MongoDB by hand (e.g. set `title` to "WRONG"), then click **Sync now** on the MongoDB sync card. The toast shows "MongoDB synced: 1 updated" and the title is fixed. Click it again: "Already in sync — no changes detected", and nothing is logged.
 8. **Security and idempotency.** Run `node scripts/test-webhooks.mjs --url <app url> --secret <secret>` (or the Postman collection): tampered → 401, valid → processed, duplicate → skipped.
 
 ## 2. Explain-it talking points
 
 - **Why minimum scopes?** Merchants see every scope on install, and App Store review rejects unused ones. Four scopes cover everything; each maps to specific operations (table in `BEFORE-I-BUILD.md`). I removed the metaobject scopes because nothing uses them.
 - **Why not just `productCreate` with `status: ACTIVE`?** Status and publication are separate in Shopify. An Active product that isn't published to the Online Store channel doesn't show on the storefront. `publishablePublish` with the Online Store publication ID is the missing step.
-- **Inventory needs two calls.** `inventoryActivate` stocks the item at the location; `inventorySetQuantities` sets the number. Since API 2026-04, skipping activation creates an inactive level that can't sell. In 2026-10 the set call also requires an `@idempotent` key, so a network retry can't double-apply it.
+- **Inventory needs two calls.** `inventoryActivate` stocks the item at the location; `inventorySetQuantities` sets the number. Since API 2026-04, skipping activation creates an inactive level that can't sell. All three inventory mutations (`inventoryActivate`, `inventorySetQuantities`, `inventoryAdjustQuantities`) require an `@idempotent` key, so a network retry can't double-apply it.
+- **Variant-aware stock.** Low stock is checked per variant (`productVariants(query: "inventory_quantity:<=5")`, tracked only), not with the product total, so a pair of jeans with 28 in one size and four sold-out sizes is still flagged. Multi-variant products are edited in the variant editor (one `productVariantsBulkUpdate` + one `inventorySetQuantities` for only the changed rows); the product form never writes the first variant's values onto them.
 - **Partial success is reported honestly.** If the product is created but, say, publishing fails, the merchant sees "created, with some issues" and the exact step. Reporting that as a failure would invite a retry that creates a duplicate.
 - **Webhook security.** `authenticate.webhook` recomputes HMAC-SHA256 of the raw body with the app secret; any mismatch returns 401 before our code runs.
 - **Idempotency is a database constraint, not a check-then-insert.** A unique index on `webhookId` makes the claim atomic. Ten concurrent copies of one delivery result in exactly one processed.
 - **Out-of-order safety.** Shopify doesn't guarantee delivery order. The upsert only matches when the stored `shopifyUpdatedAt` is not newer, so a late, older update is acknowledged (200, no retry) but ignored.
 - **Failure handling.** If the Mongo write fails after claiming the webhook ID, the claim is released and we return 500, so Shopify's retry is processed rather than skipped.
 - **Why reconcile exists.** Webhooks are at-least-once but can still be missed (app down longer than Shopify's retry window, subscription changes). Reconcile is the safety net, and it uses the same stale guard so it can't overwrite a newer webhook that lands mid-run.
+
+- **Optional scope, asked in context:** forecasts need `read_orders`, declared as an optional scope and requested from the Restock page with `shopify.scopes.request`. Merchants who never use forecasts never grant order access.
+- **Webhook payload gap:** current `products/*` payloads don't say which variants track inventory, so the webhook only updates stock for products already known to track it and never overwrites stock with "untracked".
+- **Honest history:** a change is labelled "This app" only when the app saved it and recorded it first; Shopify's report of the same change is de-duplicated, never double-counted.
 
 ## 3. Break-it test cases
 
