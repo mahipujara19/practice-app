@@ -1,17 +1,31 @@
-import { processWebhookOnce } from "../webhooks.server";
+import { authenticate } from "../shopify.server";
+import { syncProductFromWebhook } from "../db.mongo.server";
 
 /**
- * products/create
+ * products/create → upsert the product into MongoDB.
  *
- * HMAC verification and duplicate-delivery skipping happen in
- * processWebhookOnce. Keep the work here fast: Shopify expects a response
- * within 5 seconds, so move anything slow to a background job.
+ * authenticate.webhook verifies the HMAC (invalid → 401). Duplicate deliveries
+ * (same X-Shopify-Webhook-Id) are skipped with 200. Errors return 500 so
+ * Shopify retries.
  */
-export const action = async ({ request }) =>
-  processWebhookOnce(request, async ({ shop, topic, webhookId, payload }) => {
-    console.log(
-      `[webhook] ${topic} ${webhookId} for ${shop}: product ${payload.id} "${payload.title}" created (status: ${payload.status})`,
-    );
+export const action = async ({ request }) => {
+  const { webhookId, topic, shop, payload } = await authenticate.webhook(request);
 
-    // TODO: your products/create logic, e.g. sync the product to your database.
-  });
+  try {
+    const result = await syncProductFromWebhook({ webhookId, topic, shop, payload });
+    console.log(
+      `[webhook] ${topic} ${webhookId} for ${shop}: ${result.status}` +
+        (result.stale ? " (older than stored version, not applied)" : ""),
+    );
+    return new Response(null, {
+      status: 200,
+      headers: { "X-Webhook-Status": result.status },
+    });
+  } catch (error) {
+    console.error(`[webhook] ${topic} ${webhookId} for ${shop}: failed`, error);
+    return new Response(null, {
+      status: 500,
+      headers: { "X-Webhook-Status": "error" },
+    });
+  }
+};

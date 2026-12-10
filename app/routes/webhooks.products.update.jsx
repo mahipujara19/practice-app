@@ -1,17 +1,32 @@
-import { processWebhookOnce } from "../webhooks.server";
+import { authenticate } from "../shopify.server";
+import { syncProductFromWebhook } from "../db.mongo.server";
 
 /**
- * products/update
+ * products/update → upsert the product into MongoDB.
  *
- * HMAC verification and duplicate-delivery skipping happen in
- * processWebhookOnce. Shopify can send updates out of order; compare
- * `payload.updated_at` against what you've stored before overwriting newer data.
+ * authenticate.webhook verifies the HMAC (invalid → 401). Duplicate deliveries
+ * (same X-Shopify-Webhook-Id) are skipped with 200. Updates that arrive out of
+ * order (older updated_at than stored) are acknowledged but not applied.
+ * Errors return 500 so Shopify retries.
  */
-export const action = async ({ request }) =>
-  processWebhookOnce(request, async ({ shop, topic, webhookId, payload }) => {
-    console.log(
-      `[webhook] ${topic} ${webhookId} for ${shop}: product ${payload.id} "${payload.title}" updated at ${payload.updated_at}`,
-    );
+export const action = async ({ request }) => {
+  const { webhookId, topic, shop, payload } = await authenticate.webhook(request);
 
-    // TODO: your products/update logic, e.g. upsert the product in your database.
-  });
+  try {
+    const result = await syncProductFromWebhook({ webhookId, topic, shop, payload });
+    console.log(
+      `[webhook] ${topic} ${webhookId} for ${shop}: ${result.status}` +
+        (result.stale ? " (older than stored version, not applied)" : ""),
+    );
+    return new Response(null, {
+      status: 200,
+      headers: { "X-Webhook-Status": result.status },
+    });
+  } catch (error) {
+    console.error(`[webhook] ${topic} ${webhookId} for ${shop}: failed`, error);
+    return new Response(null, {
+      status: 500,
+      headers: { "X-Webhook-Status": "error" },
+    });
+  }
+};

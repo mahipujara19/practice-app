@@ -749,6 +749,52 @@ function useStableCallback(fn) {
   return stable;
 }
 
+/* --------------------------- MongoDB reconcile ---------------------------- */
+
+/** Button that re-syncs every Shopify product into MongoDB via /api/reconcile. */
+function ReconcileSection() {
+  const fetcher = useFetcher();
+  const isRunning = fetcher.state !== "idle";
+  const data = fetcher.data;
+
+  useMutationToast(fetcher, "MongoDB reconciled");
+
+  const reconcile = () =>
+    fetcher.submit(null, { method: "post", action: "/api/reconcile" });
+
+  return (
+    <s-section heading="MongoDB sync">
+      <s-stack direction="block" gap="base">
+        <s-paragraph color="subdued">
+          Webhooks keep MongoDB up to date. Reconcile fetches every product from
+          Shopify and upserts it, to fill gaps from missed webhooks.
+        </s-paragraph>
+
+        {data?.ok === false && (
+          <s-banner tone="critical" heading="Reconciliation failed">
+            {data.error}
+          </s-banner>
+        )}
+        {data?.ok && (
+          <s-banner tone="success" heading="Reconciliation complete">
+            Fetched {data.totalFetched} products: {data.upsertedCount} new,{" "}
+            {data.modifiedCount} updated
+            {data.skippedStale > 0 &&
+              `, ${data.skippedStale} skipped (MongoDB already had a newer version)`}
+            .
+          </s-banner>
+        )}
+
+        <s-stack direction="inline">
+          <s-button onClick={reconcile} loading={isRunning}>
+            Reconcile MongoDB
+          </s-button>
+        </s-stack>
+      </s-stack>
+    </s-section>
+  );
+}
+
 /* ----------------------------- Delete modal ------------------------------- */
 
 /** Confirmation modal. The row's Delete button opens it via commandFor. */
@@ -833,6 +879,8 @@ export default function ProductCatalog() {
           />
         </s-stack>
       </s-section>
+
+      <ReconcileSection />
 
       <DeleteProductModal product={productToDelete} fetcher={deleteFetcher} />
     </s-page>
