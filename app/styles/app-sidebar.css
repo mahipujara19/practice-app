@@ -1,0 +1,222 @@
+/* App shell: our own left sidebar + the page. */
+.ps-shell {
+  display: flex;
+  align-items: flex-start;
+  min-height: 100vh;
+}
+.ps-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ps-sidebar {
+  position: sticky;
+  top: 0;
+  flex: 0 0 240px;
+  width: 240px;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 10px 12px;
+  box-sizing: border-box;
+  background: #f7f7f6;
+  border-right: 1px solid #e6e6e3;
+  font-family: -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  color: #1f1f1e;
+  overflow-y: auto;
+  transition: width 0.15s ease, flex-basis 0.15s ease;
+  z-index: 20;
+}
+.ps-sidebar.is-collapsed {
+  flex-basis: 60px;
+  width: 60px;
+}
+.ps-sidebar.is-collapsed .ps-label,
+.ps-sidebar.is-collapsed .ps-heading {
+  display: none;
+}
+.ps-sidebar.is-collapsed .ps-item {
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.ps-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.ps-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5c5c5a;
+  cursor: pointer;
+}
+.ps-icon-btn:hover {
+  background: #ebebe8;
+  color: #1f1f1e;
+}
+.ps-close {
+  display: none;
+  margin-left: auto;
+}
+
+.ps-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.ps-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ps-item:hover {
+  background: #ebebe8;
+}
+.ps-item.is-active {
+  background: #e3e3e0;
+  font-weight: 600;
+}
+.ps-item:focus-visible,
+.ps-icon-btn:focus-visible {
+  outline: 2px solid #005bd3;
+  outline-offset: 1px;
+}
+
+.ps-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #5c5c5a;
+}
+.ps-search:focus-within {
+  background: #fff;
+  box-shadow: 0 0 0 1px #d4d4d0;
+}
+.ps-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: #1f1f1e;
+  outline: none;
+}
+.ps-search input::placeholder {
+  color: #5c5c5a;
+}
+.ps-search kbd {
+  font: 11px/1 inherit;
+  padding: 2px 5px;
+  border: 1px solid #d4d4d0;
+  border-radius: 4px;
+  color: #8a8a87;
+}
+.ps-search:focus-within kbd {
+  display: none;
+}
+
+.ps-groups {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ps-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ps-heading {
+  padding: 0 10px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #8a8a87;
+}
+
+.ps-footer {
+  border-top: 1px solid #e6e6e3;
+  padding-top: 8px;
+}
+
+/* Narrow screens: sidebar slides over the page. */
+.ps-mobile-toggle,
+.ps-backdrop {
+  display: none;
+}
+@media (max-width: 760px) {
+  .ps-mobile-toggle {
+    display: inline-flex;
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 15;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid #e3e3e0;
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+  }
+  .ps-sidebar,
+  .ps-sidebar.is-collapsed {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 260px;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: 0 0 24px rgb(0 0 0 / 0.12);
+  }
+  .ps-sidebar.is-collapsed .ps-label,
+  .ps-sidebar.is-collapsed .ps-heading {
+    display: initial;
+  }
+  .ps-sidebar.is-collapsed .ps-item {
+    justify-content: flex-start;
+    padding: 7px 10px;
+  }
+  .ps-sidebar.is-open {
+    transform: none;
+  }
+  .ps-sidebar .ps-close {
+    display: inline-flex;
+  }
+  .ps-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 0.25);
+    z-index: 19;
+  }
+  .ps-main {
+    padding-top: 48px;
+  }
+}

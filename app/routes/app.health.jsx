@@ -11,6 +11,7 @@ import { HEALTH_CHECKS } from "../components/health-checks";
 import { errorMessage, getProduct, publishProduct } from "../shopify-catalog.server";
 import { upsertProductSnapshot } from "../db.mongo.server";
 import { StatusBadge, useErrorToast, useMutationToast } from "../components/catalog-ui";
+import { useReportDownload } from "../components/csv-download";
 
 const PAGE_SIZE = 25;
 const SEVERITY_WEIGHT = { critical: 10, warning: 3, info: 0 };
@@ -153,6 +154,7 @@ export default function Health() {
     navigate(search ? `/app/health?${search}` : "/app/health");
   };
   const edit = (product) => navigate(`/app?edit=${encodeURIComponent(product.id)}`);
+  const { download, busy } = useReportDownload();
 
   if (data.loadError) {
     return (
@@ -167,6 +169,9 @@ export default function Health() {
   const { products, counts, issue, page, pages, total } = data;
   return (
     <s-page heading="Product health" inlineSize="large">
+      <s-button slot="secondary-actions" onClick={() => download("health")} loading={busy === "health" || undefined}>
+        Export CSV
+      </s-button>
       <s-stack direction="block" gap="base">
         <ScoreCard checked={data.checked} healthy={data.healthy} truncated={data.truncated} />
 

@@ -2,7 +2,7 @@
 /**
  * Restock: every low / sold-out variant, how fast it sells, how many days
  * are left and how many to reorder. Stock can be received right here, alert
- * levels set per product, the list exported as CSV or sent to Slack.
+ * levels set per product, the list exported as CSV.
  *
  * Forecasts need the optional read_orders scope, requested in-app with
  * App Bridge (shopify.scopes.request) the first time the merchant asks.
@@ -20,7 +20,7 @@ import {
 } from "../insights.server";
 import { clampThreshold, errorMessage, getProduct, setVariantStock } from "../shopify-catalog.server";
 import { setProductThreshold, upsertProductSnapshot } from "../db.mongo.server";
-import { errorFor, formatDate, useErrorToast, useMutationToast } from "../components/catalog-ui";
+import { errorFor, formatDate, useMutationToast } from "../components/catalog-ui";
 import { syncStorefrontSetupInBackground } from "../storefront-setup.server";
 import { markWaitlistNotified } from "../restock-demand.server";
 
@@ -172,6 +172,24 @@ function ForecastCard({ sales, ordersGranted, settings }) {
             </s-button>
           </s-stack>
           <s-text color="subdued">Asks for read-only access to orders.</s-text>
+        </s-stack>
+      </s-section>
+    );
+  }
+  if (sales?.needsApproval) {
+    return (
+      <s-section>
+        <s-stack direction="block" gap="small-200">
+          <s-stack direction="inline" gap="small-200" alignItems="center">
+            <s-text color="subdued">Sales forecasts</s-text>
+            <s-badge tone="warning">Needs one setting</s-badge>
+          </s-stack>
+          <s-text>
+            Shopify treats orders as customer data, so it asks app owners to switch this on once.
+            In the Dev Dashboard open this app, then Settings → Access requests → Protected customer data → Manage,
+            select Customer data and save. Only order data is used: no names, emails or addresses.
+          </s-text>
+          <s-text color="subdued">Everything else on this page works without it.</s-text>
         </s-stack>
       </s-section>
     );
@@ -506,14 +524,11 @@ export default function Restock() {
   const navigation = useNavigation();
   const [selected, setSelected] = useState(null);
   const restockFetcher = useFetcher();
-  const slackFetcher = useFetcher();
   const { exportCsv, busy } = useCsvExport();
 
   useMutationToast(restockFetcher, (d) => `Stock set to ${d.quantity}`, () => {
     shopify.modal.hide(RESTOCK_ID);
   });
-  useMutationToast(slackFetcher, "Restock report sent to Slack");
-  useErrorToast(slackFetcher, "Couldn't send to Slack");
 
   // Thresholds the merchant set explicitly differ from the default (or the row says so).
   const isCustom = (row) => settings && row.threshold !== settings.lowStockDefault;
@@ -529,20 +544,6 @@ export default function Restock() {
       <s-button slot="primary-action" variant="primary" icon="export" loading={busy} disabled={!rows.length} onClick={exportCsv}>
         Export CSV
       </s-button>
-      {settings?.slackConfigured ? (
-        <s-button
-          slot="secondary-actions"
-          icon="send"
-          loading={slackFetcher.state !== "idle"}
-          onClick={() => slackFetcher.submit({ intent: "slack" }, { method: "post" })}
-        >
-          Send to Slack
-        </s-button>
-      ) : (
-        <s-button slot="secondary-actions" icon="settings" onClick={() => navigate("/app/settings")}>
-          Set up Slack alerts
-        </s-button>
-      )}
 
       <s-stack direction="block" gap="base">
         {loadError && (
