@@ -20,14 +20,19 @@ import {
 } from "../insights.server";
 import { clampThreshold, errorMessage, getProduct, setVariantStock } from "../shopify-catalog.server";
 import { setProductThreshold, upsertProductSnapshot } from "../db.mongo.server";
-import { errorFor, useErrorToast, useMutationToast } from "../components/catalog-ui";
+import { errorFor, formatDate, useErrorToast, useMutationToast } from "../components/catalog-ui";
+import { syncStorefrontSetupInBackground } from "../storefront-setup.server";
+import { markWaitlistNotified } from "../restock-demand.server";
 
 const RESTOCK_ID = "restock-modal";
+const WAITLIST_ID = "waitlist-modal";
+const VARIANT_GID = /^gid:\/\/shopify\/ProductVariant\/\d+$/;
 
 export const loader = async ({ request }) => {
   const { admin, session, scopes } = await authenticate.admin(request);
   const query = (new URL(request.url).searchParams.get("query") || "").trim();
   const ordersGranted = await canReadOrders(scopes);
+  syncStorefrontSetupInBackground(admin, session.shop);
   try {
     const report = await buildRestockReport(admin, session.shop, {
       canReadOrders: ordersGranted,
@@ -46,7 +51,7 @@ export const loader = async ({ request }) => {
       loadError: null,
     };
   } catch (error) {
-    return { rows: [], summary: null, sales: null, settings: null, ordersGranted, query, loadError: errorMessage(error) };
+    return { rows: [], backInStock: [], summary: null, sales: null, settings: null, ordersGranted, query, loadError: errorMessage(error) };
   }
 };
 
@@ -93,6 +98,13 @@ export const action = async ({ request }) => {
         force: true,
       });
       return result.sent ? { ok: true, intent, userErrors: [] } : fail(result.reason);
+    }
+
+    if (intent === "markNotified") {
+      const variantId = String(form.get("variantId") || "");
+      if (!VARIANT_GID.test(variantId)) return fail("Invalid variant.");
+      const count = await markWaitlistNotified(shop, variantId);
+      return { ok: true, intent, count, userErrors: [] };
     }
 
     if (intent === "refreshSales") {
@@ -183,7 +195,17 @@ function AvailableBadge({ row }) {
   return <s-badge tone="warning">{`${row.available} left`}</s-badge>;
 }
 
-function RestockRow({ row, ordersGranted, onRestock }) {
+/** "3 waiting · 12 views" under the stock badge. */
+function DemandText({ row }) {
+  const parts = [
+    row.waiting > 0 && `${row.waiting} waiting`,
+    row.views > 0 && `${row.views} view${row.views === 1 ? "" : "s"} while sold out`,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return <s-text tone={row.waiting > 0 ? "caution" : "auto"}>{parts.join(" · ")}</s-text>;
+}
+
+function RestockRow({ row, ordersGranted, onRestock, onWaitlist }) {
   return (
     <s-table-row>
       <s-table-cell>
@@ -201,7 +223,10 @@ function RestockRow({ row, ordersGranted, onRestock }) {
         </s-stack>
       </s-table-cell>
       <s-table-cell>
-        <AvailableBadge row={row} />
+        <s-stack direction="block" gap="small-500">
+          <AvailableBadge row={row} />
+          <DemandText row={row} />
+        </s-stack>
       </s-table-cell>
       <s-table-cell>{`≤ ${row.threshold}`}</s-table-cell>
       {ordersGranted && (
@@ -235,6 +260,16 @@ function RestockRow({ row, ordersGranted, onRestock }) {
         >
           Restock
         </s-button>
+        {row.waiting > 0 && (
+          <s-button
+            variant="tertiary"
+            commandFor={WAITLIST_ID}
+            command="--show"
+            onClick={() => onWaitlist(row)}
+          >
+            {`Waitlist (${row.waiting})`}
+          </s-button>
+        )}
       </s-table-cell>
     </s-table-row>
   );
@@ -310,6 +345,131 @@ function RestockModal({ row, fetcher, defaultThreshold, thresholdIsCustom }) {
   );
 }
 
+const variantName = (row) => (row.title ? `${row.productTitle} — ${row.title}` : row.productTitle);
+
+/** Variants that are back in stock while shoppers still wait for an email. */
+function BackInStockSection({ items, onWaitlist }) {
+  const total = items.reduce((sum, i) => sum + i.waiting, 0);
+  return (
+    <s-section heading="Back in stock: tell your shoppers">
+      <s-stack direction="block" gap="base">
+        <s-paragraph>
+          {`${total} shopper${total === 1 ? " is" : "s are"} waiting for items that you can sell again. Copy their emails, send them a note, then mark them notified.`}
+        </s-paragraph>
+        <s-table>
+          <s-table-header-row>
+            <s-table-header listSlot="primary">Product</s-table-header>
+            <s-table-header listSlot="labeled" format="numeric">Available</s-table-header>
+            <s-table-header listSlot="labeled" format="numeric">Waiting</s-table-header>
+            <s-table-header>Action</s-table-header>
+          </s-table-header-row>
+          <s-table-body>
+            {items.map((item) => (
+              <s-table-row key={item.id}>
+                <s-table-cell>{variantName(item)}</s-table-cell>
+                <s-table-cell>{item.available ?? "—"}</s-table-cell>
+                <s-table-cell>{item.waiting}</s-table-cell>
+                <s-table-cell>
+                  <s-button commandFor={WAITLIST_ID} command="--show" onClick={() => onWaitlist(item)}>
+                    View waitlist
+                  </s-button>
+                </s-table-cell>
+              </s-table-row>
+            ))}
+          </s-table-body>
+        </s-table>
+      </s-stack>
+    </s-section>
+  );
+}
+
+/** Emails waiting for one variant: copy them, then mark them notified. */
+function WaitlistModal({ row }) {
+  const shopify = useAppBridge();
+  const list = useFetcher();
+  const mark = useFetcher();
+  const revalidator = useRevalidator();
+  const variantId = row?.id;
+
+  useEffect(() => {
+    if (variantId) list.load(`/api/waitlist?variantId=${encodeURIComponent(variantId)}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the variant changes
+  }, [variantId]);
+
+  useEffect(() => {
+    if (mark.state !== "idle" || !mark.data) return;
+    if (mark.data.ok) {
+      shopify.toast.show(`Marked ${mark.data.count} shopper${mark.data.count === 1 ? "" : "s"} as notified`);
+      shopify.modal.hide(WAITLIST_ID);
+      revalidator.revalidate();
+    } else {
+      shopify.toast.show(mark.data.userErrors?.[0]?.message || "Couldn't update the waitlist", { isError: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- react to the finished submit only
+  }, [mark.state, mark.data]);
+
+  // No waitlist open yet (variantId undefined) must not match a fetcher with no data.
+  const entries =
+    variantId && list.data?.variantId === variantId ? (list.data.entries ?? []) : [];
+  const loading = list.state !== "idle" || (variantId && list.data?.variantId !== variantId);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(entries.map((e) => e.email).join(", "));
+      shopify.toast.show(`Copied ${entries.length} email${entries.length === 1 ? "" : "s"}`);
+    } catch {
+      shopify.toast.show("Couldn't copy. Select the emails and copy them manually.", { isError: true });
+    }
+  };
+
+  return (
+    <s-modal id={WAITLIST_ID} heading={row ? `Waiting for ${variantName(row)}` : "Waitlist"}>
+      {row && (
+        <s-stack direction="block" gap="base">
+          <s-paragraph color="subdued">
+            These shoppers asked to be emailed once when this is back. Only use their email for that message.
+          </s-paragraph>
+          {loading ? (
+            <s-spinner accessibilityLabel="Loading waitlist" />
+          ) : entries.length === 0 ? (
+            <s-paragraph>Nobody is waiting for this any more.</s-paragraph>
+          ) : (
+            <s-table>
+              <s-table-header-row>
+                <s-table-header listSlot="primary">Email</s-table-header>
+                <s-table-header listSlot="labeled">Asked on</s-table-header>
+              </s-table-header-row>
+              <s-table-body>
+                {entries.map((e) => (
+                  <s-table-row key={e.email}>
+                    <s-table-cell>{e.email}</s-table-cell>
+                    <s-table-cell>{formatDate(e.createdAt)}</s-table-cell>
+                  </s-table-row>
+                ))}
+              </s-table-body>
+            </s-table>
+          )}
+        </s-stack>
+      )}
+      <s-button
+        slot="primary-action"
+        variant="primary"
+        disabled={!entries.length}
+        loading={mark.state !== "idle"}
+        onClick={() => mark.submit({ intent: "markNotified", variantId }, { method: "post" })}
+      >
+        {`Mark ${entries.length || ""} as notified`.replace("  ", " ")}
+      </s-button>
+      <s-button slot="secondary-actions" icon="clipboard" disabled={!entries.length} onClick={copy}>
+        Copy emails
+      </s-button>
+      <s-button slot="secondary-actions" commandFor={WAITLIST_ID} command="--hide">
+        Close
+      </s-button>
+    </s-modal>
+  );
+}
+
 /** Download the restock list as CSV (App Bridge adds the session token to fetch). */
 function useCsvExport() {
   const shopify = useAppBridge();
@@ -339,7 +499,8 @@ function useCsvExport() {
 }
 
 export default function Restock() {
-  const { rows, summary, sales, settings, ordersGranted, query, loadError } = useLoaderData();
+  const { rows, backInStock, summary, sales, settings, ordersGranted, query, loadError } = useLoaderData();
+  const [waitlistRow, setWaitlistRow] = useState(null);
   const shopify = useAppBridge();
   const navigate = useNavigate();
   const navigation = useNavigation();
@@ -403,8 +564,18 @@ export default function Restock() {
               value={summary.low}
               detail={`At or below the alert level (store default ${settings.lowStockDefault})`}
             />
+            <Stat
+              label="Shoppers waiting"
+              value={summary.waiting}
+              tone={summary.waiting ? "caution" : undefined}
+              detail={'From the "Notify me" form on sold-out sizes'}
+            />
             <ForecastCard sales={sales} ordersGranted={ordersGranted} settings={settings} />
           </s-grid>
+        )}
+
+        {backInStock?.length > 0 && (
+          <BackInStockSection items={backInStock} onWaitlist={setWaitlistRow} />
         )}
 
         {summary?.draftProducts > 0 && (
@@ -466,7 +637,13 @@ export default function Restock() {
               </s-table-header-row>
               <s-table-body>
                 {rows.map((row) => (
-                  <RestockRow key={row.id} row={row} ordersGranted={ordersGranted} onRestock={setSelected} />
+                  <RestockRow
+                    key={row.id}
+                    row={row}
+                    ordersGranted={ordersGranted}
+                    onRestock={setSelected}
+                    onWaitlist={setWaitlistRow}
+                  />
                 ))}
               </s-table-body>
             </s-table>
@@ -480,6 +657,7 @@ export default function Restock() {
         defaultThreshold={settings?.lowStockDefault ?? 5}
         thresholdIsCustom={selected ? isCustom(selected) : false}
       />
+      <WaitlistModal row={waitlistRow} />
     </s-page>
   );
 }

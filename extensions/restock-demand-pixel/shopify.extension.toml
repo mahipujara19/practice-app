@@ -1,0 +1,21 @@
+type = "web_pixel_extension"
+name = "restock-demand-pixel"
+uid = "8dfdcdb7-70c3-bf02-ef43-739e1a94ac44a838d367b240"
+runtime_context = "strict"
+
+# Counts views of sold-out variants (no personal data). Runs only for
+# shoppers who allow analytics.
+[customer_privacy]
+analytics = true
+marketing = false
+preferences = false
+sale_of_data = "disabled"
+
+[settings]
+type = "object"
+
+[settings.fields.proxyPath]
+name = "App proxy path"
+description = "Storefront path of the app proxy, e.g. /apps/restock"
+type = "single_line_text_field"
+validations = [ { name = "min", value = "1" } ]
