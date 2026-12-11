@@ -1,0 +1,20 @@
+.restock-notify { display: block; margin: 1.2rem 0; }
+.restock-notify__panel { border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 8px; padding: 1.4rem 1.6rem; }
+.restock-notify__panel[hidden] { display: none; }
+.restock-notify__heading { margin: 0 0 0.4rem; font-weight: 600; }
+.restock-notify__body, .restock-notify__privacy { margin: 0 0 0.8rem; font-size: 0.9em; opacity: 0.8; }
+.restock-notify__privacy { margin: 0.6rem 0 0; font-size: 0.8em; }
+.restock-notify__label { display: block; font-size: 0.85em; margin-bottom: 0.4rem; }
+.restock-notify__row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.restock-notify__input { flex: 1 1 18rem; min-height: 4.4rem; padding: 0 1.2rem; border: 1px solid rgba(0, 0, 0, 0.3); border-radius: 4px; font: inherit; }
+.restock-notify__button { min-height: 4.4rem; padding: 0 2rem; border: 0; border-radius: 4px; background: var(--restock-accent, #1f2933); color: #fff; font: inherit; cursor: pointer; }
+.restock-notify__button[disabled] { opacity: 0.6; cursor: progress; }
+.restock-notify__message { margin: 0.6rem 0 0; font-size: 0.9em; color: #1e6b3a; }
+.restock-notify__message:empty { display: none; }
+.restock-notify__message.is-error { color: #a61b1b; }
+.restock-notify__hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+.restock-badge { display: block; margin: 0.8rem 0; }
+.restock-badge__pill { display: inline-flex; align-items: center; gap: 0.6rem; margin: 0; padding: 0.4rem 1.2rem; border-radius: 999px; font-size: 0.9em; font-weight: 600; color: var(--restock-badge-fg, #8a4b00); background: var(--restock-badge-bg, #fff4e0); }
+.restock-badge__pill[hidden] { display: none; }
+.restock-badge__dot { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: currentColor; }

@@ -126,6 +126,9 @@ const shopSettingsSchema = new mongoose.Schema(
     slackWebhookUrl: { type: String, default: "" },
     dailyDigest: { type: Boolean, default: false },
     lastDigestAt: Date,
+    // What the storefront blocks last received (alert levels), and the web pixel.
+    storefrontHash: { type: String, default: "" },
+    webPixelId: { type: String, default: "" },
   },
   { collection: "shop_settings" },
 );
@@ -155,7 +158,7 @@ productChangeSchema.index({ at: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
  * the schema doesn't know (e.g. a newly added variantCount), so every sync
  * would see a difference and rewrite every product.
  */
-function defineModel(name, schema) {
+export function defineModel(name, schema) {
   if (mongoose.models[name]) mongoose.deleteModel(name);
   return mongoose.model(name, schema);
 }
@@ -683,4 +686,16 @@ export async function findProductIdsWithoutImage(shop, { query = "", offset = 0,
     Product.countDocuments(filter),
   ]);
   return { ids: docs.map((d) => d.shopifyId), total };
+}
+
+/** shop/redact: delete everything this app stored for a shop. */
+export async function redactShopData(shop) {
+  await connectMongo();
+  await Promise.all([
+    Product.deleteMany({ shop }),
+    ProcessedWebhook.deleteMany({ shop }),
+    SyncState.deleteMany({ shop }),
+    ShopSettings.deleteMany({ shop }),
+    ProductChange.deleteMany({ shop }),
+  ]);
 }

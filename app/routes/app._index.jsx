@@ -22,6 +22,7 @@ import {
   useNavigate,
   useNavigation,
   useRevalidator,
+  useSearchParams,
 } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -79,6 +80,9 @@ import {
   useStableCallback,
 } from "../components/catalog-ui";
 import { generateProductImage } from "../components/product-image";
+import { syncStorefrontSetupInBackground } from "../storefront-setup.server";
+import { htmlToText, isSimpleHtml, textToHtml } from "../components/description-text";
+import { useReportDownload } from "../components/csv-download";
 
 /* -------------------------------------------------------------------------- */
 /*                                  Constants                                 */
@@ -103,6 +107,59 @@ const FILTERS = {
   low_stock: { label: "Low / sold out" },
   missing_image: { label: "Missing image" },
 };
+
+/**
+ * Description editor. Simple descriptions are edited as plain text (blank
+ * line = new paragraph) and saved as <p> HTML; formatted ones open as HTML so
+ * nothing is lost. The hidden input carries the HTML that gets saved.
+ */
+function DescriptionField({ initialHtml, error }) {
+  const [mode, setMode] = useState(() => (isSimpleHtml(initialHtml) ? "text" : "html"));
+  const [html, setHtml] = useState(initialHtml);
+  const [text, setText] = useState(() => htmlToText(initialHtml));
+  const areaRef = useRef(null);
+  const formatted = !isSimpleHtml(html);
+
+  useElementEvent(areaRef, "input", (event) => {
+    const next = event.currentTarget.value ?? "";
+    if (mode === "text") {
+      setText(next);
+      setHtml(textToHtml(next));
+    } else {
+      setHtml(next);
+      setText(htmlToText(next));
+    }
+  });
+
+  return (
+    <s-stack direction="block" gap="small-200">
+      <input type="hidden" name="descriptionHtml" value={html} />
+      <s-text-area
+        ref={areaRef}
+        label="Description"
+        value={mode === "text" ? text : html}
+        rows={4}
+        details={
+          mode === "text"
+            ? "Leave a blank line to start a new paragraph."
+            : "HTML, as shown to customers. Tags like <strong> and <ul> are kept."
+        }
+        error={error}
+      />
+      <s-stack direction="inline" gap="small-200" alignItems="center">
+        <s-button
+          variant="tertiary"
+          onClick={() => setMode(mode === "text" ? "html" : "text")}
+        >
+          {mode === "text" ? "Edit as HTML" : "Edit as plain text"}
+        </s-button>
+        {mode === "html" && formatted && (
+          <s-text color="subdued">Switching to plain text removes formatting once you type.</s-text>
+        )}
+      </s-stack>
+    </s-stack>
+  );
+}
 
 /** Fields whose errors render inline in the editor. */
 const FORM_FIELDS = [
@@ -238,6 +295,8 @@ export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
   const params = new URL(request.url).searchParams;
+  // Loaders re-run after every save, so alert-level changes reach the storefront badge.
+  syncStorefrontSetupInBackground(admin, shop);
 
   const filterParam = params.get("filter") || "all";
   const filters = {
@@ -1377,12 +1436,9 @@ function ProductEditorForm({ product, session, fetcher, formRef, onManageVariant
           />
         </s-grid>
 
-        <s-text-area
-          label="Description"
-          name="descriptionHtml"
-          value={value("descriptionHtml", product?.descriptionHtml ?? "")}
-          rows={3}
-          details="Plain text or HTML"
+        <DescriptionField
+          key={`${session}-${product?.id ?? "new"}`}
+          initialHtml={value("descriptionHtml", product?.descriptionHtml ?? "")}
           error={errorFor(errors, "descriptionHtml")}
         />
 
@@ -1986,6 +2042,18 @@ export default function Products() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editProduct]);
 
+  // Opened from Overview's "Add a product" (?new=1): open an empty editor once.
+  const [searchParams] = useSearchParams();
+  const wantsNew = searchParams.get("new") === "1";
+  useEffect(() => {
+    if (!wantsNew) return;
+    openEditor(null);
+    navigate(pageUrl(filters), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsNew]);
+
+  const { download, busy: exporting } = useReportDownload();
+
   // Bulk selection (this page only; cleared when the list changes).
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const productKey = products.map((p) => p.id).join(",");
@@ -2066,9 +2134,19 @@ export default function Products() {
   useMutationToast(deleteFetcher, "Product deleted");
 
   return (
-    <s-page heading="Products" inlineSize="large">
+    <s-page heading="Dashboard" inlineSize="large">
       <s-button slot="primary-action" variant="primary" icon="plus" onClick={() => openEditor(null)}>
         Add product
+      </s-button>
+      <s-button slot="secondary-actions" onClick={() => navigate("/app/import")}>
+        Import
+      </s-button>
+      <s-button
+        slot="secondary-actions"
+        onClick={() => download("products")}
+        loading={exporting === "products" || undefined}
+      >
+        Export
       </s-button>
 
       <s-stack direction="block" gap="base">

@@ -1,0 +1,17 @@
+{
+  "restock": {
+    "notify": {
+      "heading": "Sold out. Want this one?",
+      "body": "Leave your email and we'll tell you once when it's back in stock.",
+      "email_label": "Email",
+      "button": "Notify me",
+      "sending": "Sending…",
+      "privacy": "We only use your email for this alert.",
+      "error": "Sorry, something went wrong. Please try again."
+    },
+    "badge": {
+      "low": "Only [count] left",
+      "one": "Only 1 left"
+    }
+  }
+}

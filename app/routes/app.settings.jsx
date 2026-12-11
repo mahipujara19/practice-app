@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types -- components are private to this route */
 /**
- * Settings: stock alert level, forecast windows and Slack restock alerts.
+ * Settings: stock alert level and forecast windows.
+ * (Slack alerts are supported server-side but hidden from the UI.)
  */
 import { useRef } from "react";
 import { useFetcher, useLoaderData } from "react-router";
@@ -9,12 +10,14 @@ import { authenticate } from "../shopify.server";
 import { getSettings, updateSettings } from "../db.mongo.server";
 import { canReadOrders, isSlackWebhook, sendRestockDigest } from "../insights.server";
 import { clampThreshold, errorMessage } from "../shopify-catalog.server";
-import { errorFor, formatDateTime, useErrorToast, useMutationToast } from "../components/catalog-ui";
+import { errorFor, useMutationToast } from "../components/catalog-ui";
+import { syncStorefrontSetupInBackground } from "../storefront-setup.server";
 
 const WINDOWS = [7, 14, 30, 60];
 
 export const loader = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  syncStorefrontSetupInBackground(admin, session.shop);
   try {
     const s = await getSettings(session.shop);
     return {
@@ -101,12 +104,9 @@ export const action = async ({ request }) => {
 export default function Settings() {
   const { settings, loadError } = useLoaderData();
   const save = useFetcher();
-  const test = useFetcher();
   const reset = useFetcher();
   const formRef = useRef(null);
   useMutationToast(save, "Settings saved");
-  useMutationToast(test, "Test report sent to Slack");
-  useErrorToast(test, "Couldn't send to Slack");
   useMutationToast(reset, "Product alert levels reset to the store default");
 
   const errors = save.data?.ok === false ? save.data : null;
@@ -153,7 +153,7 @@ export default function Settings() {
                 max={1000}
                 step={1}
                 inputMode="numeric"
-                details="Used for the Low / sold out filter, the Restock page and Slack alerts. Set a different level per product in its editor or on the Restock page."
+                details="Used for the Low / sold out filter, and the Restock page. Set a different level per product in its editor or on the Restock page."
                 error={errorFor(errors, "lowStockDefault")}
               />
               {settings.customThresholds > 0 && (
@@ -201,64 +201,6 @@ export default function Settings() {
             </s-grid>
           </s-section>
 
-          <s-section heading="Slack restock alerts">
-            <s-stack direction="block" gap="base">
-              <s-paragraph color="subdued">
-                Get the sold-out and low-stock list in a Slack channel. Create an
-                incoming webhook in Slack (Apps → Incoming Webhooks) and paste its URL here.
-              </s-paragraph>
-              <s-url-field
-                label="Slack webhook URL"
-                name="slackWebhookUrl"
-                placeholder={
-                  settings.slackConfigured
-                    ? `Connected (${settings.slackHint}). Paste a new URL to replace it.`
-                    : "https://hooks.slack.com/services/…"
-                }
-                autocomplete="off"
-                error={errorFor(errors, "slackWebhookUrl")}
-              />
-              <s-checkbox
-                name="dailyDigest"
-                label="Send the restock list every morning"
-                checked={settings.dailyDigest}
-                details={
-                  settings.lastDigestAt
-                    ? `Last sent ${formatDateTime(settings.lastDigestAt, "UTC")} UTC. Nothing is sent on days when nothing is low.`
-                    : "Nothing is sent on days when nothing is low."
-                }
-                error={errorFor(errors, "dailyDigest")}
-              />
-              {settings.slackConfigured && (
-                <s-stack direction="inline" gap="small-200">
-                  <s-button
-                    icon="send"
-                    loading={test.state !== "idle"}
-                    onClick={() => test.submit({ intent: "test" }, { method: "post" })}
-                  >
-                    Send a test report now
-                  </s-button>
-                  <s-button
-                    variant="tertiary"
-                    tone="critical"
-                    onClick={() =>
-                      save.submit(
-                        (() => {
-                          const data = new FormData(formRef.current);
-                          data.set("removeSlack", "1");
-                          data.delete("dailyDigest");
-                          return data;
-                        })(),
-                        { method: "post" },
-                      )
-                    }
-                  >
-                    Disconnect Slack
-                  </s-button>
-                </s-stack>
-              )}
-            </s-stack>
-          </s-section>
         </s-stack>
       </form>
     </s-page>

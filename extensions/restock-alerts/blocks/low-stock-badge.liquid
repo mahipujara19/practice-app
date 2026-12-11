@@ -1,0 +1,74 @@
+{%- comment -%}
+  "Only N left" for the selected variant, using the same alert levels as the
+  app's Restock page (app metafield restock.alert_levels, kept in sync by the
+  app). Shows nothing when stock is above the level, untracked or sold out.
+{%- endcomment -%}
+{%- liquid
+  assign config = app.metafields.restock.alert_levels.value
+  assign product_key = product.id | append: ''
+  assign level = config.levels[product_key]
+  if level == nil
+    assign level = config.default | default: 5
+  endif
+  if block.settings.override_level
+    assign level = block.settings.level
+  endif
+
+  assign current = product.selected_or_first_available_variant
+  assign qty = current.inventory_quantity | default: 0
+  assign show = false
+  if current.available and current.inventory_management == 'shopify' and current.inventory_policy == 'deny' and qty > 0 and qty <= level
+    assign show = true
+  endif
+  assign low_text = block.settings.low_text
+  if low_text == blank
+    assign low_text = 'restock.badge.low' | t
+  endif
+-%}
+
+{%- if product != blank -%}
+  <restock-badge
+    class="restock-badge"
+    data-level="{{ level }}"
+    data-text="{{ low_text | escape }}"
+    style="--restock-badge-fg: {{ block.settings.text_color }}; --restock-badge-bg: {{ block.settings.background }};"
+    {{ block.shopify_attributes }}
+  >
+    <p class="restock-badge__pill" role="status" {% unless show or request.design_mode %}hidden{% endunless %}>
+      <span class="restock-badge__dot" aria-hidden="true"></span>
+      <span class="restock-badge__text">{{ low_text | replace: '[count]', qty | escape }}</span>
+    </p>
+    <script type="application/json" class="restock-badge__data">
+      [
+        {%- for variant in product.variants -%}
+          {
+            "id": {{ variant.id | json }},
+            "available": {{ variant.available | json }},
+            "tracked": {{ variant.inventory_management | json }},
+            "policy": {{ variant.inventory_policy | json }},
+            "qty": {{ variant.inventory_quantity | default: 0 | json }}
+          }
+          {%- unless forloop.last -%},{%- endunless -%}
+        {%- endfor -%}
+      ]
+    </script>
+  </restock-badge>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Low stock badge",
+  "target": "section",
+  "stylesheet": "restock-alerts.css",
+  "javascript": "restock-alerts.js",
+  "enabled_on": { "templates": ["product"] },
+  "settings": [
+    { "type": "paragraph", "content": "Uses the alert levels you set in the app (Settings and per product). Hidden when stock is above the level." },
+    { "type": "text", "id": "low_text", "label": "Message", "info": "Use [count] for the number left. Leave empty for \"Only [count] left\"." },
+    { "type": "checkbox", "id": "override_level", "label": "Use a fixed level instead of the app's", "default": false },
+    { "type": "range", "id": "level", "label": "Fixed level", "min": 1, "max": 50, "step": 1, "default": 5 },
+    { "type": "color", "id": "text_color", "label": "Text", "default": "#8A4B00" },
+    { "type": "color", "id": "background", "label": "Background", "default": "#FFF4E0" }
+  ]
+}
+{% endschema %}
