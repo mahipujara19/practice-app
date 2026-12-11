@@ -88,8 +88,13 @@ If step 1 fails, nothing was created and the user sees the errors. If a later st
 | `write_publications` | Publish to the Online Store and read publication state (implies `read_publications`) | `publishablePublish`, `publications`, `publishedOnPublication` |
 | `write_inventory` | Turn on tracking at the location and set available quantity (implies `read_inventory`) | `inventoryActivate`, `inventorySetQuantities`, `inventoryQuantity` |
 | `read_locations` | Find the shop's primary location | `location` (no ID → primary) |
+| `write_app_proxy` | Storefront → app requests for **Notify me** and sold-out views, signed by Shopify | `[app_proxy]` in `shopify.app.toml`, `authenticate.public.appProxy` |
+| `write_pixels` | Activate the "Restock demand" web pixel | `webPixelCreate`, `webPixel` |
+| `read_customer_events` | Required alongside `write_pixels` for the pixel to receive events | (pixel runtime) |
 
-**Removed:** `write_metaobjects`, `write_metaobject_definitions`. `extensions/` is empty and no code uses metaobjects, so the template's `$app:example` metaobject definition was removed along with them.
+The low-stock badge reads an app-installation metafield (`restock.alert_levels`), which the app can write without an extra scope.
+
+**Removed:** `write_metaobjects`, `write_metaobject_definitions`. No code uses metaobjects, so the template's `$app:example` metaobject definition was removed along with them.
 
 **Deliberately not requested:** `write_files`. Deleting a product's old image needs either `fileUpdate` (requires `write_files`) or the deprecated `productDeleteMedia`. A replaced image therefore stays in the product's gallery but is no longer featured.
 

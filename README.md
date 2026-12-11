@@ -10,6 +10,11 @@ An embedded Shopify app for managing products end to end and keeping a MongoDB c
 - **Restock:** every sold-out and low variant, with per-product alert levels, a "Restock" dialog to receive stock, CSV export for suppliers and a Slack digest. Optional sales forecasts (days of stock left, suggested reorder) after the merchant grants read-only order access in the app.
 - **Product health:** a score plus a checklist of what's missing (image, description, SKU, price, Online Store, SEO) with one-click Publish and "Fix in editor".
 - **Change history:** every price, stock, status and content change for 180 days, filterable by product and source.
+- **Back-in-stock alerts:** a "Back in stock alert" theme block shows a **Notify me** form on sold-out variants. Requests go through the app proxy (`/apps/restock/notify`), are checked against Shopify (real, Active, sold-out variant only), and show on Restock as "N waiting". When stock returns, the variant appears under **Back in stock: tell your shoppers**, with **View waitlist**, **Copy emails** and **Mark as notified**.
+- **Missed-demand tracking:** the "Restock demand" web pixel counts views of sold-out variants (only for shoppers who allowed analytics; no personal data) and Restock sorts by shoppers waiting and views. Both appear in the CSV.
+- **Low-stock badge:** an optional "Only 3 left" theme block driven by the same alert levels as Restock (published to an app metafield automatically).
+- **Plain-text descriptions:** the editor shows the description as plain text (paragraphs and line breaks kept) with an **Edit as HTML** switch for rich descriptions.
+- **Privacy webhooks:** `customers/data_request`, `customers/redact` and `shop/redact` delete shopper emails and shop data.
 - **Settings:** default alert level, forecast windows, Slack webhook and daily digest.
 - **Safer editing:** unsaved editor changes are kept if the editor is closed, quick actions have Undo, and errors clear as you fix them.
 
@@ -26,7 +31,7 @@ Project docs: [Before I Build](docs/BEFORE-I-BUILD.md) (brief, architecture, sco
 
 ## Access scopes
 
-`write_products,write_publications,write_inventory,read_locations`, plus the **optional** `read_orders`, which the merchant can grant from the Restock page to turn on sales forecasts (`optional_scopes` in `shopify.app.toml`). The app works fully without it. See the [scopes table](docs/BEFORE-I-BUILD.md#3-minimum-access-scopes) for what each one is used for.
+`write_products,write_publications,write_inventory,read_locations,write_app_proxy,write_pixels,read_customer_events`, plus the **optional** `read_orders`, which the merchant can grant from the Restock page to turn on sales forecasts (`optional_scopes` in `shopify.app.toml`). The app works fully without it. The last three power the storefront features: the app proxy for Notify me, and the web pixel for sold-out views. After adding them, restart `shopify app dev` and accept the new permissions in the admin. See the [scopes table](docs/BEFORE-I-BUILD.md#3-minimum-access-scopes) for what each one is used for.
 
 ## Setup
 
@@ -70,6 +75,7 @@ Project docs: [Before I Build](docs/BEFORE-I-BUILD.md) (brief, architecture, sco
 | Lint | `npm run lint` |
 | Webhook security + idempotency (tampered HMAC → 401, valid → processed, duplicate → skipped) | `node scripts/test-webhooks.mjs --url <tunnel or app URL> --secret <SHOPIFY_API_SECRET>` |
 | Same checks in Postman | Import `postman/shopify-webhooks.postman_collection.json`, create an environment with `baseUrl` and `apiSecret`, run the collection in order |
+| Storefront features on the dev theme | In the theme editor, add the **Back in stock alert** and **Low stock badge** app blocks to the product template |
 | Bulk-create products from CSV/JSON | `node scripts/bulk-upload.mjs scripts/sample-products.csv --dry-run` |
 
 Break-it scenarios and expected results are listed in [Project Gate §3](docs/PROJECT-GATE.md#3-break-it-test-cases).
@@ -144,11 +150,20 @@ app/
   routes/api.restock-csv.jsx       GET: restock list as CSV
   routes/api.cron.restock-digest.jsx  POST (Bearer CRON_SECRET): daily Slack digest
   routes/api.reconcile.jsx         POST: full Shopify → MongoDB resync
+  routes/api.waitlist.jsx          GET: shoppers waiting for one variant
+  routes/proxy.notify.jsx          App proxy POST /apps/restock/notify (Notify me)
+  routes/proxy.demand.jsx          App proxy POST /apps/restock/demand (pixel views)
+  routes/webhooks.compliance.jsx   Privacy webhooks (data request, redact)
+  restock-demand.server.js         Back-in-stock requests + sold-out views (MongoDB)
+  storefront-setup.server.js       Alert-level metafield + web pixel activation
+  components/description-text.js   Plain text ⇄ HTML for descriptions
   insights.server.js               Sales speed, restock report, Slack, health scan
   routes/webhooks.products.*.jsx   products/create + products/update
   shopify-catalog.server.js        Admin GraphQL operations and create/edit sequence
   db.mongo.server.js               Mongoose connection, models, webhook sync
   shopify.server.js                Shopify app config (auth, sessions)
+extensions/restock-alerts/         Theme app extension: Back in stock alert, Low stock badge
+extensions/restock-demand-pixel/   Web pixel: counts views of sold-out variants
 docs/                              Before I Build, Project Gate
 postman/                           Webhook collection with HMAC pre-request script
 scripts/                           test-webhooks.mjs, bulk-upload.mjs

@@ -14,6 +14,7 @@ import {
   scanLowStock,
 } from "./shopify-catalog.server";
 import { getSettings, updateSettings } from "./db.mongo.server";
+import { getDemand } from "./restock-demand.server";
 import { HEALTH_CHECKS } from "./components/health-checks";
 
 export { HEALTH_CHECKS };
@@ -133,6 +134,12 @@ export async function buildRestockReport(admin, shop, { canReadOrders, query = "
     }
   }
 
+  // Storefront demand: "Notify me" requests and sold-out views (30 days).
+  const demand = await getDemand(shop).catch((error) => {
+    console.warn(`[demand] ${shop}: ${error.message}`);
+    return {};
+  });
+
   const rows = scan.variants.map((v) => {
     const sold = sales.available ? (soldByVariant.get(v.id) ?? 0) : null;
     const perDay = sold === null ? null : sold / settings.salesWindowDays;
@@ -145,6 +152,8 @@ export async function buildRestockReport(admin, shop, { canReadOrders, query = "
     );
     return {
       ...v,
+      waiting: demand[v.id]?.waiting ?? 0,
+      views: demand[v.id]?.views ?? 0,
       sold,
       perDay: perDay === null ? null : Math.round(perDay * 10) / 10,
       daysLeft,
@@ -152,21 +161,40 @@ export async function buildRestockReport(admin, shop, { canReadOrders, query = "
     };
   });
 
-  // Most urgent first: Active before Draft, sold out, then fewest days left.
+  // Most urgent first: Active before Draft, shoppers waiting, sold out, then fewest days left.
   rows.sort(
     (a, b) =>
       (b.productStatus === "ACTIVE") - (a.productStatus === "ACTIVE") ||
+      b.waiting - a.waiting ||
+      b.views - a.views ||
       (a.available > 0) - (b.available > 0) ||
       (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity) ||
       a.available - b.available ||
       a.productTitle.localeCompare(b.productTitle),
   );
 
+  // Shoppers still waiting for variants that are back in stock: time to tell them.
+  const listed = new Set(rows.map((r) => r.id));
+  const backIds = Object.keys(demand).filter((id) => demand[id].waiting > 0 && !listed.has(id));
+  let backInStock = [];
+  if (backIds.length) {
+    try {
+      backInStock = (await getWaitlistVariants(admin, backIds.slice(0, 100)))
+        .filter((v) => v.availableForSale)
+        .map((v) => ({ ...v, waiting: demand[v.id].waiting }))
+        .sort((a, b) => b.waiting - a.waiting);
+    } catch (error) {
+      console.warn(`[demand] ${shop}: ${error.message}`);
+    }
+  }
+
   return {
     rows,
     settings,
     sales,
+    backInStock,
     summary: {
+      waiting: Object.values(demand).reduce((sum, d) => sum + d.waiting, 0),
       soldOut: scan.soldOutVariants,
       low: scan.lowVariants,
       products: scan.activeProductIds.length,
@@ -184,6 +212,41 @@ const csvCell = (value) => {
 };
 
 /** Restock report rows → CSV (for suppliers / purchase orders). */
+const WAITLIST_VARIANTS = `#graphql
+  query WaitlistVariants($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on ProductVariant {
+        id
+        title
+        availableForSale
+        inventoryQuantity
+        product {
+          id
+          title
+          status
+        }
+      }
+    }
+  }`;
+
+/** Variant details for waitlisted variants (missing/deleted ones are dropped). */
+export async function getWaitlistVariants(admin, ids) {
+  const response = await admin.graphql(WAITLIST_VARIANTS, { variables: { ids } });
+  const json = await response.json();
+  if (json.errors?.length && !json.data) throw new Error(json.errors[0].message);
+  return (json.data?.nodes ?? [])
+    .filter((n) => n?.id)
+    .map((n) => ({
+      id: n.id,
+      title: n.title === "Default Title" ? null : n.title,
+      availableForSale: n.availableForSale,
+      available: n.inventoryQuantity,
+      productId: n.product.id,
+      productTitle: n.product.title,
+      productStatus: n.product.status,
+    }));
+}
+
 export function restockCsv(rows) {
   const header = [
     "Product",
@@ -196,6 +259,8 @@ export function restockCsv(rows) {
     "Per day",
     "Days left",
     "Suggested reorder",
+    "Shoppers waiting",
+    "Sold-out views (30d)",
   ];
   const lines = rows.map((r) =>
     [
@@ -209,6 +274,8 @@ export function restockCsv(rows) {
       r.perDay ?? "",
       r.daysLeft ?? "",
       r.reorder,
+      r.waiting ?? 0,
+      r.views ?? 0,
     ]
       .map(csvCell)
       .join(","),

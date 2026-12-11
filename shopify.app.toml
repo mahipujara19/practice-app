@@ -7,7 +7,9 @@ name = "practice-app"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "write_products,write_publications,write_inventory,read_locations"
+# write_app_proxy: storefront "Notify me" form. write_pixels + read_customer_events:
+# the sold-out view pixel (counts views only for shoppers who allow analytics).
+scopes = "write_products,write_publications,write_inventory,read_locations,write_app_proxy,write_pixels,read_customer_events"
 # Requested from the Restock page only if the merchant wants sales-based forecasts.
 optional_scopes = [ "read_orders" ]
 
@@ -41,6 +43,17 @@ api_version = "2027-01"
   [[webhooks.subscriptions]]
   uri = "/webhooks/products/delete"
   topics = [ "products/delete" ]
+
+  # Mandatory privacy webhooks (back-in-stock emails are shopper data).
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/compliance"
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+
+# Storefront /apps/restock/* → this app's /proxy/* (signed by Shopify).
+[app_proxy]
+url = "/proxy"
+prefix = "apps"
+subpath = "restock"
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]

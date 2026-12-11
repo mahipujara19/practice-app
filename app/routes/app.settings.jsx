@@ -10,11 +10,13 @@ import { getSettings, updateSettings } from "../db.mongo.server";
 import { canReadOrders, isSlackWebhook, sendRestockDigest } from "../insights.server";
 import { clampThreshold, errorMessage } from "../shopify-catalog.server";
 import { errorFor, formatDateTime, useErrorToast, useMutationToast } from "../components/catalog-ui";
+import { syncStorefrontSetupInBackground } from "../storefront-setup.server";
 
 const WINDOWS = [7, 14, 30, 60];
 
 export const loader = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+  syncStorefrontSetupInBackground(admin, session.shop);
   try {
     const s = await getSettings(session.shop);
     return {
