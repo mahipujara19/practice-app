@@ -1003,7 +1003,6 @@ function ProductRow({
           <s-button
             icon="edit"
             accessibilityLabel={`Edit ${product.title}`}
-            interestFor={`tip-edit`}
             onClick={() => onEdit(product)}
           />
           <s-button
@@ -1079,7 +1078,6 @@ function ProductTable({
 
   return (
     <s-stack direction="block" gap="base">
-      <s-tooltip id="tip-edit">Edit</s-tooltip>
       <s-table loading={paging}>
         <s-table-header-row>
           <s-table-header>
@@ -1092,7 +1090,7 @@ function ProductTable({
           </s-table-header>
           <s-table-header listSlot="primary">Product</s-table-header>
           <s-table-header listSlot="inline">Status</s-table-header>
-          <s-table-header listSlot="labeled" format="currency">Price</s-table-header>
+          <s-table-header listSlot="labeled">Price</s-table-header>
           <s-table-header listSlot="labeled">Stock</s-table-header>
           <s-table-header>Actions</s-table-header>
         </s-table-header-row>

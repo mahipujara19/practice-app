@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types -- components are private to this route */
 /**
  * Restock: every low / sold-out variant, how fast it sells, how many days
- * are left and how many to reorder. Stock can be received right here, alert
+ * are left. Stock can be received right here, alert
  * levels set per product, the list exported as CSV.
  *
  * Forecasts need the optional read_orders scope, requested in-app with
@@ -165,7 +165,7 @@ function ForecastCard({ sales, ordersGranted, settings }) {
       <s-section>
         <s-stack direction="block" gap="small-200">
           <s-text color="subdued">Sales forecasts</s-text>
-          <s-text>See days of stock left and how many to reorder, based on recent sales.</s-text>
+          <s-text>See how many sold recently and how many days of stock are left.</s-text>
           <s-stack direction="inline">
             <s-button icon="chart-vertical" loading={asking} onClick={grant}>
               Turn on forecasts
@@ -202,7 +202,7 @@ function ForecastCard({ sales, ordersGranted, settings }) {
       detail={
         sales?.error
           ? sales.error
-          : `Last ${settings.salesWindowDays} days${sales?.truncated ? " (latest 500 orders)" : ""} · reorder covers ${settings.coverDays} days`
+          : `Last ${settings.salesWindowDays} days${sales?.truncated ? " (latest 500 orders)" : ""}`
       }
     />
   );
@@ -267,9 +267,6 @@ function RestockRow({ row, ordersGranted, onRestock, onWaitlist }) {
         </s-table-cell>
       )}
       <s-table-cell>
-        <s-text type="strong">{row.reorder}</s-text>
-      </s-table-cell>
-      <s-table-cell>
         <s-button
           icon="inventory"
           commandFor={RESTOCK_ID}
@@ -322,12 +319,13 @@ function RestockModal({ row, fetcher, defaultThreshold, thresholdIsCustom }) {
               <s-banner tone="critical">{errors.userErrors[0]?.message}</s-banner>
             )}
             <s-paragraph>
-              {`${Math.max(0, row.available)} available now. Suggested order: ${row.reorder}.`}
+              {`${Math.max(0, row.available)} available now.`}
             </s-paragraph>
             <s-number-field
               label="New available quantity"
               name="quantity"
-              value={String(Math.max(0, row.available) + row.reorder)}
+              placeholder="Type the new total, e.g. 20"
+              required
               min={0}
               step={1}
               inputMode="numeric"
@@ -377,8 +375,8 @@ function BackInStockSection({ items, onWaitlist }) {
         <s-table>
           <s-table-header-row>
             <s-table-header listSlot="primary">Product</s-table-header>
-            <s-table-header listSlot="labeled" format="numeric">Available</s-table-header>
-            <s-table-header listSlot="labeled" format="numeric">Waiting</s-table-header>
+            <s-table-header listSlot="labeled">Available</s-table-header>
+            <s-table-header listSlot="labeled">Waiting</s-table-header>
             <s-table-header>Action</s-table-header>
           </s-table-header-row>
           <s-table-body>
@@ -626,14 +624,11 @@ export default function Restock() {
                 <s-table-header listSlot="inline">Stock</s-table-header>
                 <s-table-header listSlot="labeled">Alert at</s-table-header>
                 {ordersGranted && (
-                  <s-table-header listSlot="labeled" format="numeric">
+                  <s-table-header listSlot="labeled">
                     {`Sold (${settings?.salesWindowDays ?? 30}d)`}
                   </s-table-header>
                 )}
                 {ordersGranted && <s-table-header listSlot="labeled">Days left</s-table-header>}
-                <s-table-header listSlot="labeled" format="numeric">
-                  Reorder
-                </s-table-header>
                 <s-table-header>Action</s-table-header>
               </s-table-header-row>
               <s-table-body>
