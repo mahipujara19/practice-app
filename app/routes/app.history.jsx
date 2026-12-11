@@ -9,32 +9,10 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { getHistory } from "../db.mongo.server";
 import { errorMessage, getStoreContext } from "../shopify-catalog.server";
-import { formatDateTime, formatUsd } from "../components/catalog-ui";
+import { formatDateTime } from "../components/catalog-ui";
+import { ChangeText, SOURCES } from "../components/change-text";
 
 const LIMIT = 50;
-const SOURCES = {
-  app: { label: "This app", tone: "info" },
-  // Shopify reports every change, including ones this app made if its report
-  // arrives first, so this can't name the editor.
-  webhook: { label: "Reported by Shopify", tone: "neutral" },
-  sync: { label: "Found by sync", tone: "warning" },
-};
-const FIELD_LABELS = {
-  created: "Product created",
-  deleted: "Product deleted",
-  title: "Title",
-  status: "Status",
-  price: "Price",
-  compareAtPrice: "Compare-at price",
-  inventoryQty: "Stock (total)",
-  sku: "SKU",
-  publishedToOnlineStore: "Online Store",
-  imageUrl: "Image",
-  description: "Description",
-  productType: "Product type",
-  vendor: "Vendor",
-};
-
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const params = new URL(request.url).searchParams;
@@ -70,34 +48,6 @@ export const loader = async ({ request }) => {
     return { rows: [], productId, source, timezone: "UTC", loadError: errorMessage(error) };
   }
 };
-
-function formatValue(field, value) {
-  if (value === null || value === undefined) return "—";
-  if (field === "price" || field === "compareAtPrice") return formatUsd(value);
-  if (field === "publishedToOnlineStore") return value ? "Published" : "Not published";
-  if (field === "status") return String(value).charAt(0) + String(value).slice(1).toLowerCase();
-  return String(value);
-}
-
-function ChangeText({ row }) {
-  if (row.field === "created" || row.field === "deleted") {
-    return <s-text type="strong">{FIELD_LABELS[row.field]}</s-text>;
-  }
-  if (row.field === "description" || row.field === "imageUrl") {
-    return <s-text>{`${FIELD_LABELS[row.field]} ${row.to ?? "updated"}`}</s-text>;
-  }
-  const up = row.field === "inventoryQty" && Number(row.to) > Number(row.from);
-  return (
-    <s-stack direction="inline" gap="small-200" alignItems="center">
-      <s-text color="subdued">{FIELD_LABELS[row.field] ?? row.field}</s-text>
-      <s-text>{formatValue(row.field, row.from)}</s-text>
-      <s-icon type="arrow-right" />
-      <s-text type="strong" tone={row.field === "inventoryQty" ? (up ? "success" : "caution") : "auto"}>
-        {formatValue(row.field, row.to)}
-      </s-text>
-    </s-stack>
-  );
-}
 
 export default function History() {
   const { rows, hasMore, productId, source, timezone, loadError } = useLoaderData();
