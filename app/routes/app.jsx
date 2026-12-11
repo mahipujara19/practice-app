@@ -22,7 +22,7 @@ export default function App() {
       <s-app-nav>
         <s-link href="/app/overview" rel="home">Overview</s-link>
         <s-link href="/app/overview">Overview</s-link>
-        <s-link href="/app">Products</s-link>
+        <s-link href="/app">Dashboard</s-link>
         <s-link href="/app/import">Import</s-link>
         <s-link href="/app/restock">Restock</s-link>
         <s-link href="/app/health">Product health</s-link>

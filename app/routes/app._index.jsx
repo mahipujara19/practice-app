@@ -2134,7 +2134,7 @@ export default function Products() {
   useMutationToast(deleteFetcher, "Product deleted");
 
   return (
-    <s-page heading="Products" inlineSize="large">
+    <s-page heading="Dashboard" inlineSize="large">
       <s-button slot="primary-action" variant="primary" icon="plus" onClick={() => openEditor(null)}>
         Add product
       </s-button>

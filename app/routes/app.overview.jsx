@@ -227,7 +227,7 @@ export default function Overview() {
   const atRisk = restock.ok ? restock.summary.soldOut + restock.summary.low : null;
 
   return (
-    <s-page heading="Overview">
+    <s-page heading="Overview" inlineSize="large">
       <s-button slot="primary-action" variant="primary" onClick={() => navigate("/app")}>
         Manage products
       </s-button>
@@ -235,12 +235,14 @@ export default function Overview() {
         Restock
       </s-button>
 
-      <Sidebar data={data} />
-
       <s-stack direction="block" gap="base">
         <s-text color="subdued">{`What needs attention in ${shopName} today, from live Shopify data.`}</s-text>
 
-        <s-grid gridTemplateColumns="repeat(auto-fit, minmax(200px, 1fr))" gap="base">
+        <s-query-container>
+        <s-grid
+          gridTemplateColumns="@container (inline-size > 640px) 1fr 1fr 1fr 1fr, 1fr 1fr"
+          gap="base"
+        >
           {health.ok ? (
             <Metric
               label="Catalog health"
@@ -290,30 +292,42 @@ export default function Overview() {
             <Unavailable label="MongoDB sync" error={sync.error || "database unreachable"} />
           )}
         </s-grid>
+        </s-query-container>
 
-        <s-section heading="Needs attention">
-          {tasks.length === 0 ? (
-            <s-banner tone="success" heading="All clear">
-              Every product is live and healthy, nothing is sold out, and no shoppers are waiting.
-            </s-banner>
-          ) : (
-            <s-stack direction="block" gap="small-300">
-              {tasks.map((task, i) => (
-                <s-stack key={task.title} direction="block" gap="small-300">
-                  {i > 0 && <s-divider />}
-                  <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
-                    <s-badge tone={TASK_BADGE[task.tone].tone}>{TASK_BADGE[task.tone].label}</s-badge>
-                    <s-stack direction="block" gap="small-100">
-                      <s-text type="strong">{task.title}</s-text>
-                      <s-text color="subdued">{task.detail}</s-text>
+        <s-query-container>
+          <s-grid
+            gridTemplateColumns="@container (inline-size > 680px) 2fr 1fr, 1fr"
+            gap="base"
+            alignItems="start"
+          >
+            <s-stack direction="block" gap="base">
+            <s-section heading="Needs attention">
+              {tasks.length === 0 ? (
+                <s-banner tone="success" heading="All clear">
+                  Every product is live and healthy, nothing is sold out, and no shoppers are waiting.
+                </s-banner>
+              ) : (
+                <s-stack direction="block" gap="small-300">
+                  {tasks.map((task, i) => (
+                    <s-stack key={task.title} direction="block" gap="small-300">
+                      {i > 0 && <s-divider />}
+                      <s-grid gridTemplateColumns="auto 1fr auto" gap="base" alignItems="center">
+                        <s-badge tone={TASK_BADGE[task.tone].tone}>{TASK_BADGE[task.tone].label}</s-badge>
+                        <s-stack direction="block" gap="small-100">
+                          <s-text type="strong">{task.title}</s-text>
+                          <s-text color="subdued">{task.detail}</s-text>
+                        </s-stack>
+                        <s-button onClick={() => navigate(task.href)}>{task.action}</s-button>
+                      </s-grid>
                     </s-stack>
-                    <s-button onClick={() => navigate(task.href)}>{task.action}</s-button>
-                  </s-grid>
+                  ))}
                 </s-stack>
-              ))}
+              )}
+            </s-section>
             </s-stack>
-          )}
-        </s-section>
+            <SidePanels data={data} />
+          </s-grid>
+        </s-query-container>
 
         <s-section heading="Recent changes">
           {!history.ok ? (
@@ -363,42 +377,36 @@ export default function Overview() {
 
 export const headers = (headersArgs) => boundary.headers(headersArgs);
 
-/** Right-hand column (Polaris page aside): shortcuts, exports and setup. */
-function Sidebar({ data }) {
+/** Right column: report downloads and setup status (navigation lives in the app sidebar). */
+function SidePanels({ data }) {
   const navigate = useNavigate();
   const { download, busy } = useReportDownload();
   const { sync, restock, ordersGranted, lowStockDefault } = data;
   const setup = [
-    { label: "MongoDB sync", on: Boolean(sync.available && !sync.lastError), value: sync.available ? (sync.lastError ? "Error" : "Connected") : "Offline" },
+    {
+      label: "MongoDB sync",
+      on: Boolean(sync.available && !sync.lastError),
+      value: sync.available ? (sync.lastError ? "Error" : "Connected") : "Offline",
+    },
     {
       label: "Sales forecasts",
       on: Boolean(ordersGranted && !restock.salesNeedsApproval),
       value: !ordersGranted ? "Off" : restock.salesNeedsApproval ? "Needs approval" : "On",
     },
-    { label: "Default alert level", on: true, value: lowStockDefault === null ? "—" : `${lowStockDefault} units` },
+    { label: "Low-stock alert at", on: true, value: lowStockDefault === null ? "—" : `${lowStockDefault} units` },
   ];
 
   return (
-    <s-box slot="aside">
-      <s-stack direction="block" gap="base">
-        <s-section heading="Quick actions">
-          <s-stack direction="block" gap="small-300">
-            <s-button onClick={() => navigate("/app?new=1")}>Add a product</s-button>
-            <s-button onClick={() => navigate("/app/import")}>Import products from CSV</s-button>
-            <s-button onClick={() => navigate("/app/restock")}>
-              {restock.ok && restock.summary.soldOut ? `Restock ${plural(restock.summary.soldOut, "sold-out variant")}` : "Receive stock"}
-            </s-button>
-            <s-button onClick={() => navigate("/app/health")}>Run the health checklist</s-button>
-          </s-stack>
-        </s-section>
-
-        <s-section heading="Download reports">
-          <s-stack direction="block" gap="small-300">
-            <s-text color="subdued">CSV files that open in Excel or Google Sheets.</s-text>
+    <s-stack direction="block" gap="base">
+      <s-section heading="Download reports">
+        <s-stack direction="block" gap="base">
+          <s-text color="subdued">CSV files for Excel or Google Sheets.</s-text>
+          <s-stack direction="block" gap="small-200">
             {["products", "restock", "health", "history"].map((report) => (
               <s-button
                 key={report}
                 variant="tertiary"
+                icon="export"
                 onClick={() => download(report)}
                 disabled={Boolean(busy) || undefined}
                 loading={busy === report || undefined}
@@ -407,22 +415,27 @@ function Sidebar({ data }) {
               </s-button>
             ))}
           </s-stack>
-        </s-section>
+        </s-stack>
+      </s-section>
 
-        <s-section heading="Setup">
-          <s-stack direction="block" gap="small-300">
-            {setup.map((item) => (
-              <s-stack key={item.label} direction="inline" gap="small-300" justifyContent="space-between" alignItems="center">
+      <s-section heading="Setup">
+        <s-stack direction="block" gap="small-300">
+          {setup.map((item, i) => (
+            <s-stack key={item.label} direction="block" gap="small-300">
+              {i > 0 && <s-divider />}
+              <s-stack direction="inline" gap="small-300" justifyContent="space-between" alignItems="center">
                 <s-text>{item.label}</s-text>
-                <s-badge tone={item.on ? "success" : "neutral"}>{item.value}</s-badge>
+                <s-badge tone={item.on ? "success" : "warning"}>{item.value}</s-badge>
               </s-stack>
-            ))}
+            </s-stack>
+          ))}
+          <s-box paddingBlockStart="small-200">
             <s-button variant="tertiary" onClick={() => navigate("/app/settings")}>
               Open settings
             </s-button>
-          </s-stack>
-        </s-section>
-      </s-stack>
-    </s-box>
+          </s-box>
+        </s-stack>
+      </s-section>
+    </s-stack>
   );
 }

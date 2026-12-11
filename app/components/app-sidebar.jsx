@@ -11,7 +11,7 @@ export const NAV = [
   {
     heading: "Catalog",
     items: [
-      { href: "/app", label: "Products", icon: "product", exact: true },
+      { href: "/app", label: "Dashboard", icon: "chart-vertical", exact: true },
       { href: "/app/import", label: "Import products", icon: "import" },
     ],
   },
