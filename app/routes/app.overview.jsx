@@ -14,6 +14,7 @@ import { getSyncHealth } from "../sync.server";
 import { errorMessage, getStoreContext } from "../shopify-catalog.server";
 import { formatDateTime } from "../components/catalog-ui";
 import { ChangeText, SOURCES } from "../components/change-text";
+import { REPORT_LABELS, useReportDownload } from "../components/csv-download";
 
 const RECENT = 8;
 
@@ -47,6 +48,7 @@ export const loader = async ({ request }) => {
           backInStock: restock.value.backInStock.length,
           backInStockShoppers: restock.value.backInStock.reduce((sum, v) => sum + v.waiting, 0),
           lowStockDefault: restock.value.settings.lowStockDefault,
+          salesNeedsApproval: Boolean(restock.value.sales?.needsApproval),
         }
       : { ok: false, error: restock.error },
     health: health.ok
@@ -74,14 +76,14 @@ export const loader = async ({ request }) => {
           })),
         }
       : { ok: false, error: history.error, rows: [] },
-    slackConfigured: settings.ok ? Boolean(settings.value.slackWebhookUrl) : null,
+    lowStockDefault: settings.ok ? settings.value.lowStockDefault : null,
   };
 };
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Ordered to-do list built from every data source: most urgent first. */
-function buildTasks({ restock, health, sync, slackConfigured, ordersGranted }) {
+function buildTasks({ restock, health, sync, ordersGranted }) {
   const tasks = [];
   const c = health.ok ? health.counts : {};
   const s = restock.ok ? restock.summary : {};
@@ -151,21 +153,20 @@ function buildTasks({ restock, health, sync, slackConfigured, ordersGranted }) {
       href: `/app/health?issue=${c.no_description ? "no_description" : "no_sku"}`,
     });
   }
-  if (slackConfigured === false) {
-    tasks.push({
-      tone: "info",
-      title: "Get a daily restock digest in Slack",
-      detail: "Sold-out and low items every morning, without opening the app.",
-      action: "Set up",
-      href: "/app/settings",
-    });
-  }
   if (!ordersGranted) {
     tasks.push({
       tone: "info",
       title: "Turn on sales forecasts",
       detail: "Days of stock left and suggested reorder amounts, from your sales speed.",
       action: "Turn on",
+      href: "/app/restock",
+    });
+  } else if (restock.ok && restock.salesNeedsApproval) {
+    tasks.push({
+      tone: "info",
+      title: "Finish turning on sales forecasts",
+      detail: "Enable protected customer data (orders) for this app in the Dev Dashboard. One setting, no review.",
+      action: "How to",
       href: "/app/restock",
     });
   }
@@ -233,6 +234,8 @@ export default function Overview() {
       <s-button slot="secondary-actions" onClick={() => navigate("/app/restock")}>
         Restock
       </s-button>
+
+      <Sidebar data={data} />
 
       <s-stack direction="block" gap="base">
         <s-text color="subdued">{`What needs attention in ${shopName} today, from live Shopify data.`}</s-text>
@@ -359,3 +362,67 @@ export default function Overview() {
 }
 
 export const headers = (headersArgs) => boundary.headers(headersArgs);
+
+/** Right-hand column (Polaris page aside): shortcuts, exports and setup. */
+function Sidebar({ data }) {
+  const navigate = useNavigate();
+  const { download, busy } = useReportDownload();
+  const { sync, restock, ordersGranted, lowStockDefault } = data;
+  const setup = [
+    { label: "MongoDB sync", on: Boolean(sync.available && !sync.lastError), value: sync.available ? (sync.lastError ? "Error" : "Connected") : "Offline" },
+    {
+      label: "Sales forecasts",
+      on: Boolean(ordersGranted && !restock.salesNeedsApproval),
+      value: !ordersGranted ? "Off" : restock.salesNeedsApproval ? "Needs approval" : "On",
+    },
+    { label: "Default alert level", on: true, value: lowStockDefault === null ? "—" : `${lowStockDefault} units` },
+  ];
+
+  return (
+    <s-box slot="aside">
+      <s-stack direction="block" gap="base">
+        <s-section heading="Quick actions">
+          <s-stack direction="block" gap="small-300">
+            <s-button onClick={() => navigate("/app?new=1")}>Add a product</s-button>
+            <s-button onClick={() => navigate("/app/import")}>Import products from CSV</s-button>
+            <s-button onClick={() => navigate("/app/restock")}>
+              {restock.ok && restock.summary.soldOut ? `Restock ${plural(restock.summary.soldOut, "sold-out variant")}` : "Receive stock"}
+            </s-button>
+            <s-button onClick={() => navigate("/app/health")}>Run the health checklist</s-button>
+          </s-stack>
+        </s-section>
+
+        <s-section heading="Download reports">
+          <s-stack direction="block" gap="small-300">
+            <s-text color="subdued">CSV files that open in Excel or Google Sheets.</s-text>
+            {["products", "restock", "health", "history"].map((report) => (
+              <s-button
+                key={report}
+                variant="tertiary"
+                onClick={() => download(report)}
+                disabled={Boolean(busy) || undefined}
+                loading={busy === report || undefined}
+              >
+                {REPORT_LABELS[report]}
+              </s-button>
+            ))}
+          </s-stack>
+        </s-section>
+
+        <s-section heading="Setup">
+          <s-stack direction="block" gap="small-300">
+            {setup.map((item) => (
+              <s-stack key={item.label} direction="inline" gap="small-300" justifyContent="space-between" alignItems="center">
+                <s-text>{item.label}</s-text>
+                <s-badge tone={item.on ? "success" : "neutral"}>{item.value}</s-badge>
+              </s-stack>
+            ))}
+            <s-button variant="tertiary" onClick={() => navigate("/app/settings")}>
+              Open settings
+            </s-button>
+          </s-stack>
+        </s-section>
+      </s-stack>
+    </s-box>
+  );
+}

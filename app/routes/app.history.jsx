@@ -11,6 +11,7 @@ import { getHistory } from "../db.mongo.server";
 import { errorMessage, getStoreContext } from "../shopify-catalog.server";
 import { formatDateTime } from "../components/catalog-ui";
 import { ChangeText, SOURCES } from "../components/change-text";
+import { useReportDownload } from "../components/csv-download";
 
 const LIMIT = 50;
 export const loader = async ({ request }) => {
@@ -56,10 +57,14 @@ export default function History() {
     const search = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
     navigate(search ? `/app/history?${search}` : "/app/history");
   };
+  const { download, busy } = useReportDownload();
   const productTitle = productId ? rows.find((r) => r.productId === productId)?.title : null;
 
   return (
     <s-page heading="Change history" inlineSize="large">
+      <s-button slot="secondary-actions" onClick={() => download("history")} loading={busy === "history" || undefined}>
+        Export CSV
+      </s-button>
       <s-stack direction="block" gap="base">
         {loadError && (
           <s-banner tone="critical" heading="Couldn't load history">

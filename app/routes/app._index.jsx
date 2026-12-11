@@ -22,6 +22,7 @@ import {
   useNavigate,
   useNavigation,
   useRevalidator,
+  useSearchParams,
 } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
@@ -81,6 +82,7 @@ import {
 import { generateProductImage } from "../components/product-image";
 import { syncStorefrontSetupInBackground } from "../storefront-setup.server";
 import { htmlToText, isSimpleHtml, textToHtml } from "../components/description-text";
+import { useReportDownload } from "../components/csv-download";
 
 /* -------------------------------------------------------------------------- */
 /*                                  Constants                                 */
@@ -2040,6 +2042,18 @@ export default function Products() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editProduct]);
 
+  // Opened from Overview's "Add a product" (?new=1): open an empty editor once.
+  const [searchParams] = useSearchParams();
+  const wantsNew = searchParams.get("new") === "1";
+  useEffect(() => {
+    if (!wantsNew) return;
+    openEditor(null);
+    navigate(pageUrl(filters), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsNew]);
+
+  const { download, busy: exporting } = useReportDownload();
+
   // Bulk selection (this page only; cleared when the list changes).
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const productKey = products.map((p) => p.id).join(",");
@@ -2123,6 +2137,16 @@ export default function Products() {
     <s-page heading="Products" inlineSize="large">
       <s-button slot="primary-action" variant="primary" icon="plus" onClick={() => openEditor(null)}>
         Add product
+      </s-button>
+      <s-button slot="secondary-actions" onClick={() => navigate("/app/import")}>
+        Import
+      </s-button>
+      <s-button
+        slot="secondary-actions"
+        onClick={() => download("products")}
+        loading={exporting === "products" || undefined}
+      >
+        Export
       </s-button>
 
       <s-stack direction="block" gap="base">

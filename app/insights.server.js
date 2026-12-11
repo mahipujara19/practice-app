@@ -122,7 +122,7 @@ export async function buildRestockReport(admin, shop, { canReadOrders, query = "
   const settings = await getSettings(shop);
   const scan = await scanLowStock(admin, { query, thresholds: thresholdsFrom(settings) });
 
-  let sales = { available: false, orders: 0, truncated: false, error: null };
+  let sales = { available: false, orders: 0, truncated: false, error: null, needsApproval: false };
   let soldByVariant = new Map();
   if (canReadOrders) {
     try {
@@ -131,6 +131,8 @@ export async function buildRestockReport(admin, shop, { canReadOrders, query = "
       sales = { available: true, orders: result.orders, truncated: result.truncated, error: null };
     } catch (error) {
       sales.error = error.message;
+      // Scope granted, but protected customer data access not enabled in the Dev Dashboard.
+      sales.needsApproval = /not approved to access the Order object|protected customer data/i.test(error.message);
     }
   }
 
@@ -204,12 +206,16 @@ export async function buildRestockReport(admin, shop, { canReadOrders, query = "
   };
 }
 
-const csvCell = (value) => {
+export const csvCell = (value) => {
   const text = value === null || value === undefined ? "" : String(value);
   // Quote, and neutralise spreadsheet formulas.
   const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
+
+/** Header + rows (arrays) → CSV text. */
+export const toCsv = (header, rows) =>
+  [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
 
 /** Restock report rows → CSV (for suppliers / purchase orders). */
 const WAITLIST_VARIANTS = `#graphql
