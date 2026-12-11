@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import process from "node:process";
+import { useLoaderData } from "react-router";
 
-const STORE_DOMAIN = "e-commerce-kjzekdun.myshopify.com";
+// Read on the server only: the token never reaches the browser or git.
+// Set STOREFRONT_STORE_DOMAIN and STOREFRONT_ACCESS_TOKEN in .env.
 const API_VERSION = "2026-10";
-const STOREFRONT_TOKEN = "c876a21087ad6aaa7fe9a36ff3d875f9";
 
 const STOREFRONT_PRODUCTS_QUERY = `
   query GetFiveStorefrontProducts {
@@ -27,53 +28,46 @@ const STOREFRONT_PRODUCTS_QUERY = `
   }
 `;
 
+export const loader = async () => {
+  const storeDomain = process.env.STOREFRONT_STORE_DOMAIN;
+  const token = process.env.STOREFRONT_ACCESS_TOKEN;
+  if (!storeDomain || !token) {
+    return {
+      storeDomain: storeDomain ?? "",
+      products: [],
+      error: "Set STOREFRONT_STORE_DOMAIN and STOREFRONT_ACCESS_TOKEN in .env.",
+    };
+  }
+  try {
+    const response = await fetch(`https://${storeDomain}/api/${API_VERSION}/graphql.json`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Shopify-Storefront-Access-Token": token,
+      },
+      body: JSON.stringify({ query: STOREFRONT_PRODUCTS_QUERY }),
+    });
+    const json = await response.json();
+    if (json.errors?.length) throw new Error(json.errors.map((e) => e.message).join(", "));
+    return { storeDomain, products: json.data?.products?.nodes ?? [], error: null };
+  } catch (err) {
+    return { storeDomain, products: [], error: err.message };
+  }
+};
+
 export default function StorefrontDemo() {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    async function fetchStorefrontProducts() {
-      try {
-        const response = await fetch(
-          `https://${STORE_DOMAIN}/api/${API_VERSION}/graphql.json`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Shopify-Storefront-Access-Token": STOREFRONT_TOKEN,
-            },
-            body: JSON.stringify({ query: STOREFRONT_PRODUCTS_QUERY }),
-          }
-        );
-
-        const json = await response.json();
-        if (json.errors?.length) {
-          throw new Error(json.errors.map((e) => e.message).join(", "));
-        }
-
-        setProducts(json.data?.products?.nodes ?? []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchStorefrontProducts();
-  }, []);
+  const { storeDomain, products, error } = useLoaderData();
 
   return (
     <div style={{ maxWidth: 960, margin: "40px auto", padding: "0 20px", fontFamily: "system-ui, sans-serif" }}>
       <h1 style={{ marginBottom: 4 }}>Headless React Storefront Demo</h1>
       <p style={{ color: "#555", marginTop: 0, marginBottom: 24 }}>
-        Fetched directly from the browser via <strong>Shopify Storefront GraphQL API</strong> (no backend proxy).
+        Fetched on the server from the <strong>Shopify Storefront GraphQL API</strong> (token kept in .env).
       </p>
 
-      {loading && <p>Loading 5 products from Storefront API...</p>}
       {error && <p style={{ color: "crimson" }}>Error: {error}</p>}
 
-      {!loading && !error && products.length === 0 && (
+      {!error && products.length === 0 && (
         <p>No products returned. Make sure at least 5 products are published to the Headless sales channel!</p>
       )}
 
@@ -119,7 +113,7 @@ export default function StorefrontDemo() {
                 {price ? `${price.currencyCode} ${Number(price.amount).toFixed(2)}` : "N/A"}
               </p>
               <a
-                href={`https://${STORE_DOMAIN}/products/${product.handle}`}
+                href={`https://${storeDomain}/products/${product.handle}`}
                 target="_blank"
                 rel="noreferrer"
                 style={{ fontSize: 13, color: "#005bd3", textDecoration: "none" }}
