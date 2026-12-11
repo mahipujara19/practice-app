@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "5fd9d4036fdfb3b8ea254f9a4ab9676a"
-application_url = "https://example.com"
+application_url = "https://practice-app-winter-dream-1544.fly.dev"
 embedded = true
 name = "practice-app"
 
@@ -56,8 +56,7 @@ prefix = "apps"
 subpath = "restock"
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = [ "https://practice-app-winter-dream-1544.fly.dev/api/auth" ]
 
 [build]
-include_config_on_deploy = true
 automatically_update_urls_on_dev = true
