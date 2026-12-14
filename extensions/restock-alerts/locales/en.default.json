@@ -2,7 +2,6 @@
   "restock": {
     "notify": {
       "heading": "Sold out. Want this one?",
-      "body": "Leave your email and we'll tell you once when it's back in stock.",
       "email_label": "Email",
       "button": "Notify me",
       "sending": "Sending…",

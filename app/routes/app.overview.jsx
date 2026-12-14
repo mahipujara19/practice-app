@@ -26,16 +26,19 @@ const settled = (result) =>
 export const loader = async ({ request }) => {
   const { admin, session, scopes } = await authenticate.admin(request);
   const shop = session.shop;
-  const ordersGranted = await canReadOrders(scopes);
+  // Only the restock report needs the scope check, so everything else starts
+  // at once instead of waiting for it.
+  const granted = canReadOrders(scopes);
 
   const [restock, health, sync, history, settings, context] = await Promise.allSettled([
-    buildRestockReport(admin, shop, { canReadOrders: ordersGranted }),
+    granted.then((canRead) => buildRestockReport(admin, shop, { canReadOrders: canRead })),
     scanCatalogHealth(admin, shop),
     getSyncHealth(admin, shop),
     getHistory(shop, { limit: RECENT }),
     getSettings(shop),
     getStoreContext(admin, shop),
   ]).then((results) => results.map(settled));
+  const ordersGranted = await granted;
 
   return {
     shopName: shop.replace(/\.myshopify\.com$/, ""),

@@ -9,7 +9,9 @@ name = "practice-app"
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 # write_app_proxy: storefront "Notify me" form. write_pixels + read_customer_events:
 # the sold-out view pixel (counts views only for shoppers who allow analytics).
-scopes = "write_products,write_publications,write_inventory,read_locations,write_app_proxy,write_pixels,read_customer_events"
+# write_discounts + write_customers: discounts (customer segments by tag).
+# write_files: remove an image from a product (fileUpdate referencesToRemove).
+scopes = "write_products,write_publications,write_inventory,read_locations,write_app_proxy,write_pixels,read_customer_events,write_discounts,write_customers,write_files"
 # Requested from the Restock page only if the merchant wants sales-based forecasts.
 optional_scopes = [ "read_orders" ]
 

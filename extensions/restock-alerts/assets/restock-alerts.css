@@ -2,7 +2,7 @@
 .restock-notify__panel { border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 8px; padding: 1.4rem 1.6rem; }
 .restock-notify__panel[hidden] { display: none; }
 .restock-notify__heading { margin: 0 0 0.4rem; font-weight: 600; }
-.restock-notify__body, .restock-notify__privacy { margin: 0 0 0.8rem; font-size: 0.9em; opacity: 0.8; }
+.restock-notify__privacy { margin: 0 0 0.8rem; font-size: 0.9em; opacity: 0.8; }
 .restock-notify__privacy { margin: 0.6rem 0 0; font-size: 0.8em; }
 .restock-notify__label { display: block; font-size: 0.85em; margin-bottom: 0.4rem; }
 .restock-notify__row { display: flex; gap: 0.6rem; flex-wrap: wrap; }

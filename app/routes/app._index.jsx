@@ -1248,7 +1248,7 @@ function ImagePicker({ product, error, formRef, onChange }) {
           {preview
             ? "New image preview. It becomes the featured image when you save."
             : product?.imageUrl
-              ? "Current featured image. Pick a new one below to replace it."
+              ? "Current featured image. A new image is added as the featured one; the others stay (manage them under All images)."
               : "No image yet."}
         </s-text>
       </s-stack>
@@ -1318,6 +1318,84 @@ function ImagePicker({ product, error, formRef, onChange }) {
           )}
         </s-stack>
       </s-box>
+    </s-stack>
+  );
+}
+
+/**
+ * Every image on the product, with Make featured and Remove. Talks to the
+ * /app/product-media resource route; removal asks for a second click.
+ */
+function ProductGallery({ productId }) {
+  const list = useFetcher();
+  const act = useFetcher();
+  const [confirmId, setConfirmId] = useState(null);
+  const { load } = list;
+  const url = `/app/product-media?id=${encodeURIComponent(productId)}`;
+
+  useEffect(() => {
+    load(url);
+  }, [load, url]);
+
+  // Reload after a change (reordering finishes in the background, so wait a moment).
+  const done = act.state === "idle" ? act.data : null;
+  useEffect(() => {
+    if (!done?.ok) return undefined;
+    setConfirmId(null);
+    const timer = setTimeout(() => load(url), done.intent === "feature" ? 1200 : 0);
+    return () => clearTimeout(timer);
+  }, [done, load, url]);
+
+  const images = list.data?.images ?? [];
+  const busyId = act.state !== "idle" ? String(act.formData?.get("mediaId") || "") : null;
+  const failed = done && !done.ok ? done.userErrors?.[0]?.message : null;
+  const send = (intent, mediaId) =>
+    act.submit({ intent, id: productId, mediaId }, { method: "post", action: "/app/product-media" });
+
+  return (
+    <s-stack direction="block" gap="small-200">
+      <s-text type="strong">{`All images${list.data ? ` (${images.length})` : ""}`}</s-text>
+      {failed && <s-banner tone="critical">{failed}</s-banner>}
+      {list.data?.error && <s-text tone="critical">{list.data.error}</s-text>}
+      {!list.data && <s-text color="subdued">Loading images…</s-text>}
+      {list.data && images.length === 0 && !list.data.error && <s-text color="subdued">This product has no images.</s-text>}
+      <s-stack direction="inline" gap="base">
+        {images.map((img, index) => (
+          <s-box key={img.id} padding="small-200" border="base" borderRadius="base" inlineSize="168px">
+            <s-stack direction="block" gap="small-200" alignItems="center">
+              <s-thumbnail src={img.url ?? undefined} alt={img.alt || `Image ${index + 1}`} size="large" />
+              {index === 0 ? <s-badge tone="info">Featured</s-badge> : <s-text color="subdued">{`Image ${index + 1}`}</s-text>}
+              {img.status !== "READY" && <s-text color="subdued">Processing…</s-text>}
+              {confirmId === img.id ? (
+                <s-stack direction="inline" gap="small-200">
+                  <s-button tone="critical" variant="primary" loading={busyId === img.id} onClick={() => send("remove", img.id)}>
+                    Remove
+                  </s-button>
+                  <s-button variant="tertiary" disabled={busyId === img.id} onClick={() => setConfirmId(null)}>
+                    Cancel
+                  </s-button>
+                </s-stack>
+              ) : (
+                <s-stack direction="inline" gap="small-200">
+                  {index > 0 && (
+                    <s-button variant="tertiary" loading={busyId === img.id} disabled={Boolean(busyId)} onClick={() => send("feature", img.id)}>
+                      Make featured
+                    </s-button>
+                  )}
+                  <s-button
+                    variant="tertiary"
+                    tone="critical"
+                    icon="delete"
+                    accessibilityLabel={`Remove image ${index + 1}`}
+                    disabled={Boolean(busyId)}
+                    onClick={() => setConfirmId(img.id)}
+                  />
+                </s-stack>
+              )}
+            </s-stack>
+          </s-box>
+        ))}
+      </s-stack>
     </s-stack>
   );
 }
@@ -1557,6 +1635,7 @@ function ProductEditorForm({ product, session, fetcher, formRef, onManageVariant
             image.current = value;
           }}
         />
+        {product?.id && <ProductGallery productId={product.id} />}
       </s-stack>
     </form>
   );

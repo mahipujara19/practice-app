@@ -16,6 +16,7 @@ export const NAV = [
     ],
   },
   { heading: "Inventory", items: [{ href: "/app/restock", label: "Restock", icon: "inventory" }] },
+  { heading: "Marketing", items: [{ href: "/app/discounts", label: "Discounts", icon: "discount" }] },
   {
     heading: "Insights",
     items: [
